@@ -7,6 +7,7 @@ import "core:sys/android/native_app_glue"
 
 @(export)
 native_hello :: proc "c" (message: cstring) -> c.int {
+    context = runtime.default_context()
     fmt.println("Odin says:", message)
     return 0
 }
