@@ -8,6 +8,7 @@ import "core:strings"
 import "src:parser"
 import "src:validator"
 import "src:codegen"
+import "src:core"
 
 // Minimal CLI - Phase 1 parity with the C++ tool.
 //
@@ -50,6 +51,10 @@ main :: proc() {
             os.exit(1)
         }
         do_generate(model_path, out_dir)
+
+    case "config":
+        os.exit(do_config(arg[2:1]))
+        
     case "--help", "-h", "help":
         print_help()
     case:
@@ -60,17 +65,18 @@ main :: proc() {
 }
 
 print_help :: proc() {
-    fmt.println("Android Scaffold Studio (Odin) - Phase 1 CLI")
+    fmt.println("Android Scaffold Studio (Odin) - pure path CLI")
     fmt.println()
     fmt.println("Usage:")
     fmt.println("  asstudio validate <model.json>")
     fmt.println("  asstudio generate <model.json> -o <outdir>")
+    fmt.println("  asstudio config show")
+    fmt.println("  asstudio config set <key> <path>")
     fmt.println("  asstudio --help")
     fmt.println()
-    fmt.println("The model is the single source of truth. validate checks Android")
-    fmt.println("rules (V001...); generate emits XML + Java (+ optional Odin/JNI).")
+    fmt.println("Config keys: sdk | ndk | build_tools | platform | java_home | odin | adb")
+    fmt.println("Config file: ~/.config/asstudio/config.json")
 }
-
 
 //check whether the rules are followed, flags any violations
 do_validate :: proc(path: string) -> int {
@@ -162,4 +168,47 @@ do_generate :: proc(model_path, out_dir: string) {
     }
 
     fmt.printf("done: %d written, %d skipped\n", written, skipped)
+}
+
+do_config :: proc(args: []string) -> int {
+    if len(args) == 0 {
+        fmt.eprintln("usage: asstudio config show")
+        fmt.eprintln("       asstudio config set <key> <path>")
+        return 1
+    }
+
+    sub := args[0]
+    switch sub {
+    case "show":
+        file_paths, path, ok := core.load_config()
+        if !ok {
+            fmt.eprintln("failed to parse config file")
+            return 1
+        }
+        // Show resolved view (env + file + discovery)
+        resolved, _ := core.resolve_tools()
+        core.print_tools(resolved, path)
+        // Also show what is only in the file if different — optional, keep simple
+        _ = file_paths
+        return 0
+
+    case "set":
+        if len(args) < 3 {
+            fmt.eprintln("usage: asstudio config set <key> <path>")
+            return 1
+        }
+        key := args[1]
+        value := args[2]
+        if err := core.config_set(key, value); err != "" {
+            fmt.eprintf("%s\n", err)
+            return 1
+        }
+        fmt.printf("set %s = %s\n", key, value)
+        return 0
+
+    case:
+        fmt.eprintf("unknown config subcommand: %s\n", sub)
+        fmt.eprintln("usage: asstudio config show | set <key> <path>")
+        return 1
+    }
 }
