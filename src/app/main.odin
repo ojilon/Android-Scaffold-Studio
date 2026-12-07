@@ -32,20 +32,20 @@ main :: proc() {
             os.exit(1)
         }
         os.exit(do_validate(args[2]))
-        
+
     case "generate":
         //if the command was: asstudio generate <model.json> -o <outdir>
 
         model_path, out_dir := "", ""
-        
-        i := 2
-        //start the search right from index 2
-        for i < len(args) {
 
-            //on hitting the -o and the check whether not out of range
-            if args[i] == "-o" && i+1 < len(args) {
+        i := 2
+        //start the search right from index 2, automatic indexing within the args range
+        for i in 0..< len(args) {
+
+            //on hitting the -o, the next is expected to be the output directory
+            if args[i] == "-o" {
                 out_dir = args[i+1]
-                i += 2
+                i += 2 //skip to the index of the output directory
                 continue
             }
             if model_path == "" {
@@ -53,6 +53,8 @@ main :: proc() {
             }
             i += 1
         }
+
+        //verify the output directory and the model path
         if model_path == "" || out_dir == "" {
             fmt.eprintln("usage: asstudio generate <model.json> -o <outdir>")
             os.exit(1)
@@ -61,7 +63,7 @@ main :: proc() {
 
     case "config":
         os.exit(do_config(arg[2:1]))
-        
+
     case "--help", "-h", "help":
         print_help()
     case:
@@ -150,7 +152,7 @@ do_generate :: proc(model_path, out_dir: string) {
     skipped := 0
     for f in files {
 
-        //an allocator error returned is ingored here, handle it later 
+        //an allocator error returned is ingored here, handle it later
         full, _ := filepath.join({out_dir, f.path})
         defer delete(full)
 
