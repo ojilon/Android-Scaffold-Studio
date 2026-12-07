@@ -5,10 +5,10 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 
-import "src:parser"
-import "src:validator"
-import "src:codegen"
-import "src:core"
+import "../parser"
+import "../validator"
+import "../codegen"
+import "../core"
 
 // Minimal CLI - Phase 1 parity with the C++ tool.
 //
