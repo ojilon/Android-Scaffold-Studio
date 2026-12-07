@@ -12,7 +12,7 @@
 | Codegen XML + Java | states, ScreenBase / Activity split |
 | Handler names | `on` + capitalize → `onRetry` |
 | CLI | `validate` / `generate` / `--help` |
-| Collections | `import "src:parser"` + `-collection:src=src` |
+| Collections | `import "../parser"` + `-collection:src=src` |
 | WayDirect templates | xml / java / jni / odin |
 | Gradle templates | `templates/gradle/*` |
 | Gradle **emit** | `generate_gradle.odin` → `gradle-project/` |

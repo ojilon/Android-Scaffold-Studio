@@ -1,6 +1,6 @@
 package validator
 
-import "src:parser"
+import "../parser"
 import "core:fmt"
 import "core:strings"
 import "core:unicode"

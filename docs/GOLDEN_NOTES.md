@@ -32,7 +32,7 @@ CLI build uses collections:
 odin build src/app -out:build/asstudio -collection:src=src
 ```
 
-So packages import as `src:parser`, `src:validator`, `src:codegen`.
+So packages import as `../parser`, `../validator`, `../codegen`.
 Relative `../parser` only works in some layouts; prefer collections for the CLI.
 
 ## Checklist after generate
