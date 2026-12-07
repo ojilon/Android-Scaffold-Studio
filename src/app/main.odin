@@ -34,9 +34,15 @@ main :: proc() {
         os.exit(do_validate(args[2]))
         
     case "generate":
+        //if the command was: asstudio generate <model.json> -o <outdir>
+
         model_path, out_dir := "", ""
+        
         i := 2
+        //start the search right from index 2
         for i < len(args) {
+
+            //on hitting the -o and the check whether not out of range
             if args[i] == "-o" && i+1 < len(args) {
                 out_dir = args[i+1]
                 i += 2
