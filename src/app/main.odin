@@ -17,6 +17,7 @@ import "src:core"
 //   asstudio --help
 
 main :: proc() {
+    //receive the erguments
     args := os.args
     if len(args) < 2 {
         print_help()
