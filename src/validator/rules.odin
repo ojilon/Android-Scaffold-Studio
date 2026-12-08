@@ -301,13 +301,13 @@ walk_widgets :: proc(
                     message = fmt.tprintf("id \"%s\" is reserved for generated state views", widget.id),
                 })
             }
-            if (*seen_ids)[widget.id] {
+            if seen_ids^[widget.id] {
                 append(violations, RuleViolation{
                     id = "V001", path = strings.concatenate({path, ".id"}),
                     message = fmt.tprintf("duplicate view id \"%s\" within screen \"%s\"", widget.id, screen_id),
                 })
             }
-            (*seen_ids)[widget.id] = true
+            seen_ids^[widget.id] = true
         }
 
         // V002: Java handlers are emitted once and attached from the same model node.
@@ -325,13 +325,13 @@ walk_widgets :: proc(
                 })
             }
             method_key := strings.concatenate({"on", capitalize_first(widget.on_click)})
-            if (*seen_handlers)[method_key] {
+            if seen_handlers^[method_key] {
                 append(violations, RuleViolation{
                     id = "V002", path = strings.concatenate({path, ".onClick"}),
                     message = fmt.tprintf("handler \"%s\" collides with another generated Java method", widget.on_click),
                 })
             }
-            (*seen_handlers)[method_key] = true
+            seen_handlers^[method_key] = true
         }
 
         // V011: model navigation targets must exist before Activities are generated.

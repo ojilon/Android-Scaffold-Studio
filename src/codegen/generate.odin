@@ -490,8 +490,8 @@ collect_handlers :: proc(handlers: ^map[string]bool, ordered: ^[dynamic]string, 
     for widget in widgets {
         if widget.on_click != "" {
             method := strings.concatenate({"on", capitalize(widget.on_click)})
-            if !(*handlers)[method] {
-                (*handlers)[method] = true
+            if !handlers^[method] {
+                handlers^[method] = true
                 append(ordered, method)
             }
         }
