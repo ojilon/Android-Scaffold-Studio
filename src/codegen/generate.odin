@@ -74,16 +74,19 @@ generate_all :: proc(model: parser.AppModel, templates_dir: string, options: Gen
         add_file(&files, "native/bridge.odin", jni_source, false)
         delete(jni_source)
 
-        logic_source, logic_err := render_named_template(templates_dir, "odin/logic.odin.in", {
-            "package.odin": "engine",
-        })
+        logic_values := make(map[string]string)
+        defer delete(logic_values)
+        logic_values["package.odin"] = "engine"
+        logic_source, logic_err := render_named_template(templates_dir, "odin/logic.odin.in", logic_values)
         if logic_err != "" do return files, logic_err
         add_file(&files, "native/logic.odin", logic_source, true)
         delete(logic_source)
     }
 
     if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE {
-        native_source, native_err := render_named_template(templates_dir, "odin/native_activity_main.odin.in", {})
+        native_values := make(map[string]string)
+        defer delete(native_values)
+        native_source, native_err := render_named_template(templates_dir, "odin/native_activity_main.odin.in", native_values)
         if native_err != "" do return files, native_err
         add_file(&files, "native/main.odin", native_source, true)
         delete(native_source)

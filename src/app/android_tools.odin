@@ -129,8 +129,11 @@ logcat_app :: proc(options: AndroidToolsOptions) -> string {
         append(&command, "AndroidRuntime:E")
     }
 
-    if options.follow do fmt.println("\n[adb] streaming filtered logcat; press Ctrl+C to stop")
-    else fmt.println("\n[adb] dumping logcat")
+    if options.follow {
+        fmt.println("\n[adb] streaming filtered logcat; press Ctrl+C to stop")
+    } else {
+        fmt.println("\n[adb] dumping logcat")
+    }
     if run_external(command[:], "") != 0 do return "adb logcat failed"
     return ""
 }
