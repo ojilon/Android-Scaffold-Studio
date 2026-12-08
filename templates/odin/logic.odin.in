@@ -1,0 +1,15 @@
+// User-owned starter logic for the file-backed JNI bridge.
+// Return a small status code and write any result payload to output_path.
+package engine
+
+import "core:os"
+
+handle_action :: proc(action, request_json, output_path: string) -> i32 {
+    _ = action
+    _ = request_json
+    result := `{"status":0,"message":"handled by Odin"}`
+    if os.write_entire_file(output_path, transmute([]byte)result) != nil {
+        return 1
+    }
+    return 0
+}

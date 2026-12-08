@@ -1,5 +1,5 @@
-# ui (Phase 3)
+# UI package status
 
-Empty placeholder for the Dear ImGui shell (docking branch): panels, layout,
-menu, and the seam between the UI and the model. The UI never owns state; it
-edits the model and re-runs validate/generate. See docs/07-ui-plan.md.
+The current browser-based editor/preview scaffold is in `web/` and uses Vite, TypeScript, HTML, and CSS. It edits/imports/exports model JSON and previews supported XML/state structures approximately; it has no CLI, Gradle, Odin, Android SDK, adb, or logcat backend.
+
+`src/ui/` is reserved for a future Odin-owned desktop/window interface. Do not make the CLI depend on either UI. See `docs/07-ui-plan.md`.

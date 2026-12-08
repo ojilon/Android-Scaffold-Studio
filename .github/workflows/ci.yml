@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  odin:
+    name: Odin build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Odin compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          release=dev-2026-12
+          archive="$RUNNER_TEMP/odin-linux-amd64-${release}.tar.gz"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/odin-lang/Odin/releases/download/${release}/odin-linux-amd64-${release}.tar.gz" \
+            --output "$archive"
+          echo "ba6a84b22abf05827792352b859a573ddca5c25c7fd1743ca9194609b11fec01  $archive" | sha256sum --check -
+          install_dir="$RUNNER_TEMP/odin"
+          mkdir -p "$install_dir"
+          tar -xzf "$archive" -C "$install_dir"
+          odin_bin="$(find "$install_dir" -type f -name odin -perm -u+x -print -quit)"
+          if [[ -z "$odin_bin" ]]; then
+            echo "Could not find the Odin executable in the release archive" >&2
+            exit 1
+          fi
+          echo "$(dirname "$odin_bin")" >> "$GITHUB_PATH"
+
+      - name: Build CLI
+        run: odin build src/app -out:${{ runner.temp }}/asstudio -collection:src=src -o:speed
+
+      - name: Run Odin tests
+        run: odin test tests/odin -collection:src=src
+
+  web:
+    name: Browser preview (pnpm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install locked dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Check release version metadata
+        working-directory: web
+        run: pnpm check:version
+
+      - name: Type-check and build preview
+        working-directory: web
+        run: pnpm build

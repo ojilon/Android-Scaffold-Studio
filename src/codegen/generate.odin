@@ -2,6 +2,7 @@ package codegen
 
 import "../parser"
 import "core:fmt"
+import "core:path/filepath"
 import "core:strings"
 import "core:unicode"
 
@@ -11,255 +12,550 @@ GeneratedFile :: struct {
     user_owned: bool,
 }
 
-generate_all :: proc(model: parser.AppModel, templates_dir: string) -> ([dynamic]GeneratedFile, string) {
+GenerationOptions :: struct {
+    builder:                string,
+    variant:                string,
+    gradle_plugin_version:  string,
+}
+
+generate_all :: proc(model: parser.AppModel, templates_dir: string, options: GenerationOptions = {}) -> ([dynamic]GeneratedFile, string) {
     files: [dynamic]GeneratedFile
-    _ = templates_dir
+    effective_options := options
+    if effective_options.builder == "" {
+        effective_options.builder = "gradle"
+        if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE do effective_options.builder = "odin_bundle"
+    }
+    if effective_options.variant == "" do effective_options.variant = "debug"
 
-    manifest := generate_manifest(model)
-    append(&files, GeneratedFile{path = "AndroidManifest.xml", content = manifest})
+    manifest, manifest_err := generate_manifest(model, templates_dir, effective_options.builder)
+    if manifest_err != "" do return files, manifest_err
+    add_file(&files, "app/src/main/AndroidManifest.xml", manifest, false)
+    delete(manifest)
 
-    for i := 0; i < len(model.screens); i += 1 {
-        s := model.screens[i]
-        class_name := screen_class_name(s.id)
-        pkg_path := package_to_path(model.app.pckg)
+    strings_xml := fmt.tprintf(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- asstudio:generated v2 DO NOT EDIT -->\n<resources>\n    <string name=\"app_name\">%s</string>\n</resources>\n",
+        xml_escape(model.app.name),
+    )
+    add_file(&files, "app/src/main/res/values/strings.xml", strings_xml, false)
+    delete(strings_xml)
 
-        layout_xml := generate_layout_xml(s)
-        append(&files, GeneratedFile{
-            path    = fmt.tprintf("res/layout/%s.xml", s.id),
-            content = layout_xml,
-        })
+    styles_xml := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- asstudio:generated v2 DO NOT EDIT -->\n<resources>\n    <style name=\"AppTheme\" parent=\"@android:style/Theme.Material.Light.NoActionBar\">\n        <item name=\"android:fontFamily\">sans</item>\n        <item name=\"android:colorAccent\">#6750A4</item>\n        <item name=\"android:windowLightStatusBar\">true</item>\n    </style>\n</resources>\n"
+    add_file(&files, "app/src/main/res/values/styles.xml", styles_xml, false)
 
-        base_java := generate_screen_base(model, s, class_name)
-        append(&files, GeneratedFile{
-            path    = fmt.tprintf("java/%s/%sScreenBase.java", pkg_path, class_name),
-            content = base_java,
-        })
+    if model.app.runtime_mode != parser.RUNTIME_ODIN_NATIVE {
+        for screen in model.screens {
+            layout_xml, layout_err := generate_layout_xml(screen, templates_dir)
+            if layout_err != "" do return files, layout_err
+            add_file(&files, fmt.tprintf("app/src/main/res/layout/%s.xml", screen.id), layout_xml, false)
+            delete(layout_xml)
 
-        act_java := generate_activity(model, s, class_name)
-        append(&files, GeneratedFile{
-            path       = fmt.tprintf("java/%s/%sActivity.java", pkg_path, class_name),
-            content    = act_java,
-            user_owned = true,
-        })
+            base_java, base_err := generate_screen_base(model, screen, templates_dir)
+            if base_err != "" do return files, base_err
+            class_name := screen_class_name(screen.id)
+            pkg_path := package_to_path(model.app.pckg)
+            add_file(&files, fmt.tprintf("app/src/main/java/%s/%sScreenBase.java", pkg_path, class_name), base_java, false)
+            delete(base_java)
+
+            activity_java, activity_err := generate_activity(model, screen, templates_dir)
+            if activity_err != "" do return files, activity_err
+            add_file(&files, fmt.tprintf("app/src/main/java/%s/%sActivity.java", pkg_path, class_name), activity_java, true)
+            delete(activity_java)
+        }
     }
 
-    // Gradle shell (subfolder; does not disturb Phase-1 golden paths)
-    append_gradle_project(&files, model)
+    if model.app.runtime_mode == parser.RUNTIME_JAVA_XML_ODIN_JNI {
+        native_bridge, bridge_err := generate_native_bridge_java(model, templates_dir)
+        if bridge_err != "" do return files, bridge_err
+        add_file(&files, fmt.tprintf("app/src/main/java/%s/NativeBridge.java", package_to_path(model.app.pckg)), native_bridge, false)
+        delete(native_bridge)
 
-    // Odin engine + Java NativeBridge when a screen asks for a native backend
-    append_native_engine(&files, model)
+        jni_source, jni_err := generate_jni_bridge(model, templates_dir)
+        if jni_err != "" do return files, jni_err
+        add_file(&files, "native/bridge.odin", jni_source, false)
+        delete(jni_source)
+
+        logic_source, logic_err := render_named_template(templates_dir, "odin/logic.odin.in", {
+            "package.odin": "engine",
+        })
+        if logic_err != "" do return files, logic_err
+        add_file(&files, "native/logic.odin", logic_source, true)
+        delete(logic_source)
+    }
+
+    if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE {
+        native_source, native_err := render_named_template(templates_dir, "odin/native_activity_main.odin.in", {})
+        if native_err != "" do return files, native_err
+        add_file(&files, "native/main.odin", native_source, true)
+        delete(native_source)
+    }
+
+    gradle_err := append_gradle_project(&files, model, templates_dir, effective_options)
+    if gradle_err != "" do return files, gradle_err
+
+    // The project-level workflow choices are intentionally user-owned. They
+    // control the build loop but do not change the app's source model.
+    default_project_config := default_project_config_json(model, effective_options)
+    add_file(&files, "asstudio.project.json", default_project_config, true)
+    delete(default_project_config)
+
+    project_readme := default_project_readme(model)
+    add_file(&files, "README.md", project_readme, true)
+    delete(project_readme)
+
+    add_file(&files, ".gitignore", generated_gitignore(), false)
+    add_file(&files, "app/src/main/assets/.gitkeep", "", false)
+    add_file(&files, "app/src/main/lib/.gitkeep", "", false)
+    add_file(&files, "assets/icons/.gitkeep", "", false)
+    add_file(&files, "assets/images/.gitkeep", "", false)
+    add_file(&files, "resources/res/drawable/.gitkeep", "", false)
+    add_file(&files, "resources/res/mipmap-hdpi/.gitkeep", "", false)
 
     return files, ""
 }
 
 @(private)
-generate_manifest :: proc(model: parser.AppModel) -> string {
-    b: strings.Builder
-    strings.builder_init(&b)
-    defer strings.builder_destroy(&b)
-    strings.write_string(&b, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
-    strings.write_string(&b, "<!-- asstudio:generated v1 DO NOT EDIT -->\n")
-    fmt.sbprint(&b, "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    package=\"%s\">\n\n", model.app.pckg)
-    strings.write_string(&b, "    <application>\n")
-    for i := 0; i < len(model.screens); i += 1 {
-        s := model.screens[i]
-        class_name := screen_class_name(s.id)
-        exported := "false"
-        if i == 0 do exported = "true"
-        strings.write_string(&b, fmt.tprintf("        <activity\n            android:name=\".%sActivity\"\n            android:exported=\"%s\">\n", class_name, exported))
-        if i == 0 {
-            strings.write_string(&b, "            <intent-filter>\n")
-            strings.write_string(&b, "                <action android:name=\"android.intent.action.MAIN\" />\n")
-            strings.write_string(&b, "                <category android:name=\"android.intent.category.LAUNCHER\" />\n")
-            strings.write_string(&b, "            </intent-filter>\n")
-        }
-        strings.write_string(&b, "        </activity>\n")
-    }
-    strings.write_string(&b, "    </application>\n\n</manifest>\n")
-    return strings.clone(strings.to_string(b))
+add_file :: proc(files: ^[dynamic]GeneratedFile, path, content: string, user_owned: bool) {
+    append(files, GeneratedFile{
+        path = strings.clone(path),
+        content = strings.clone(content),
+        user_owned = user_owned,
+    })
 }
 
 @(private)
-generate_layout_xml :: proc(s: parser.Screen) -> string {
-    b: strings.Builder
-    strings.builder_init(&b)
-    defer strings.builder_destroy(&b)
-    strings.write_string(&b, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
-    strings.write_string(&b, "<!-- asstudio:generated v1 DO NOT EDIT -->\n")
-    if len(s.states) > 0 {
-        strings.write_string(&b, "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n")
-        strings.write_string(&b, "    android:layout_width=\"match_parent\"\n")
-        strings.write_string(&b, "    android:layout_height=\"match_parent\">\n\n")
-        for st in s.states {
-            write_state_view(&b, s, st)
+generate_manifest :: proc(model: parser.AppModel, templates_dir, builder: string) -> (string, string) {
+    activity_xml := ""
+    if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE {
+        activity_class := "android.app.NativeActivity"
+        if builder == "odin_bundle" do activity_class = "org.odin_lang.OdinActivity"
+        activity_xml = fmt.tprintf(`        <activity
+            android:name="%s"
+            android:screenOrientation="%s"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:exported="true">
+            <meta-data android:name="android.app.lib_name" android:value="asstudio" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+`, activity_class, xml_escape(model.app.orientation))
+    } else {
+        b: strings.Builder
+        strings.builder_init(&b)
+        defer strings.builder_destroy(&b)
+        for screen, index in model.screens {
+            class_name := screen_class_name(screen.id)
+            if index == 0 {
+                fmt.sbprintf(&b, `        <activity android:name=".%sActivity" android:screenOrientation="%s" android:exported="true">
+`, class_name, xml_escape(model.app.orientation))
+                strings.write_string(&b, "            <intent-filter>\n")
+                strings.write_string(&b, "                <action android:name=\"android.intent.action.MAIN\" />\n")
+                strings.write_string(&b, "                <category android:name=\"android.intent.category.LAUNCHER\" />\n")
+                strings.write_string(&b, "            </intent-filter>\n")
+                strings.write_string(&b, "        </activity>\n")
+            } else {
+                fmt.sbprintf(&b, `        <activity android:name=".%sActivity" android:screenOrientation="%s" android:exported="false" />
+`, class_name, xml_escape(model.app.orientation))
+            }
         }
-        strings.write_string(&b, "</FrameLayout>\n")
+        activity_xml = strings.clone(strings.to_string(b))
     }
-    return strings.clone(strings.to_string(b))
+
+    permissions_xml := strings.Builder{}
+    strings.builder_init(&permissions_xml)
+    defer strings.builder_destroy(&permissions_xml)
+    for permission in model.app.permissions {
+        fmt.sbprintf(&permissions_xml, "<uses-permission android:name=\"%s\" />\n", xml_escape(permission))
+    }
+
+    application_attrs := ""
+    if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE && builder == "odin_bundle" {
+        // Odin's bundler injects org.odin_lang.OdinActivity into the APK.
+        application_attrs = " android:hasCode=\"true\""
+    }
+    if model.app.icon != "" {
+        application_attrs = strings.concatenate({application_attrs, " android:icon=\"", xml_escape(model.app.icon), "\""})
+    }
+
+    package_attribute := ""
+    if builder == "odin_bundle" {
+        escaped_package := xml_escape(model.app.pckg)
+        package_attribute = fmt.tprintf(" package=\"%s\"", escaped_package)
+        delete(escaped_package)
+    }
+
+    values := make(map[string]string)
+    defer delete(values)
+    values["manifest.package.attribute"] = package_attribute
+    values["manifest.permissions"] = strings.to_string(permissions_xml)
+    values["manifest.activities"] = activity_xml
+    values["application.attributes"] = application_attrs
+    result, err := render_named_template(templates_dir, "android/AndroidManifest.xml.in", values)
+    delete(activity_xml)
+    return result, err
 }
 
 @(private)
-write_state_view :: proc(b: ^strings.Builder, s: parser.Screen, state: string) {
-    id := fmt.tprintf("%s_state_%s", s.id, state)
-    strings.write_string(b, fmt.tprintf("    <LinearLayout\n        android:id=\"@+id/%s\"\n", id))
-    strings.write_string(b, "        android:layout_width=\"match_parent\"\n")
-    strings.write_string(b, "        android:layout_height=\"match_parent\"\n")
-    strings.write_string(b, "        android:orientation=\"vertical\"")
-    if state == "loading" || state == "error" {
-        strings.write_string(b, "\n        android:gravity=\"center\"")
-    }
-    strings.write_string(b, ">\n\n")
-    switch state {
-    case "loading":
-        strings.write_string(b, "        <ProgressBar\n")
-        strings.write_string(b, "            android:layout_width=\"wrap_content\"\n")
-        strings.write_string(b, "            android:layout_height=\"wrap_content\" />\n\n")
-    case "error":
-        strings.write_string(b, fmt.tprintf("        <TextView\n            android:id=\"@+id/%s_message\"\n", id))
-        strings.write_string(b, "            android:layout_width=\"wrap_content\"\n")
-        strings.write_string(b, "            android:layout_height=\"wrap_content\"\n")
-        strings.write_string(b, "            android:text=\"Something went wrong\" />\n\n")
-        strings.write_string(b, fmt.tprintf("        <Button\n            android:id=\"@+id/%s_retry\"\n", id))
-        strings.write_string(b, "            android:layout_width=\"wrap_content\"\n")
-        strings.write_string(b, "            android:layout_height=\"wrap_content\"\n")
-        strings.write_string(b, "            android:text=\"Retry\" />\n\n")
-    case "content":
-        for &w in s.layout.children {
-            write_widget(b, &w, 2)
+generate_layout_xml :: proc(screen: parser.Screen, templates_dir: string) -> (string, string) {
+    content: strings.Builder
+    strings.builder_init(&content)
+    defer strings.builder_destroy(&content)
+
+    if len(screen.states) == 0 {
+        write_root_layout(&content, screen.layout, 0, true)
+    } else {
+        strings.write_string(&content, `<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+`)
+        for state, index in screen.states {
+            state_id := fmt.tprintf("%s_state_%s", screen.id, state)
+            initial_visibility := ""
+            if index != 0 do initial_visibility = `
+        android:visibility="gone"`
+            center := ""
+            if state == "loading" || state == "error" do center = `
+        android:gravity="center"`
+            fmt.sbprintf(&content, `    <LinearLayout
+        android:id="@+id/%s"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"%s%s>
+`, state_id, center, initial_visibility)
+            switch state {
+            case "loading":
+                strings.write_string(&content, `        <ProgressBar
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+`)
+            case "content":
+                write_root_layout(&content, screen.layout, 2, false)
+            case "error":
+                fmt.sbprintf(&content, `        <TextView
+            android:id="@+id/%s_state_error_message"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Something went wrong" />
+        <Button
+            android:id="@+id/%s_state_error_retry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Retry" />
+`, screen.id, screen.id)
+            }
+            strings.write_string(&content, "    </LinearLayout>\n")
         }
+        strings.write_string(&content, "</FrameLayout>\n")
     }
-    strings.write_string(b, "    </LinearLayout>\n\n")
+
+    values := make(map[string]string)
+    defer delete(values)
+    values["layout.content"] = strings.to_string(content)
+    return render_named_template(templates_dir, "xml/layout.xml.in", values)
 }
 
 @(private)
-write_widget :: proc(b: ^strings.Builder, w: ^parser.Widget, indent: int) {
+write_root_layout :: proc(builder: ^strings.Builder, layout: parser.Layout, indent: int, with_xmlns: bool) {
     pad := strings.repeat("    ", indent)
     defer delete(pad)
+    orientation := "vertical"
+    if layout.type == "row" do orientation = "horizontal"
+
+    if with_xmlns {
+        strings.write_string(builder, `<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+`)
+    } else {
+        strings.write_string(builder, strings.concatenate({pad, "<LinearLayout\n"}))
+    }
+    strings.write_string(builder, strings.concatenate({pad, "    android:layout_width=\"match_parent\"\n"}))
+    strings.write_string(builder, strings.concatenate({pad, "    android:layout_height=\"match_parent\"\n"}))
+    strings.write_string(builder, strings.concatenate({pad, fmt.tprintf("    android:orientation=\"%s\">\n", orientation)}))
+
+    for widget in layout.children {
+        write_widget(builder, widget, indent+1)
+    }
+    strings.write_string(builder, strings.concatenate({pad, "</LinearLayout>\n"}))
+}
+
+@(private)
+write_widget :: proc(builder: ^strings.Builder, widget: parser.Widget, indent: int) {
+    pad := strings.repeat("    ", indent)
+    defer delete(pad)
+
     tag := "View"
-    if w.type == "text" do tag = "TextView"
-    else if w.type == "button" do tag = "Button"
-    else if w.type == "input" do tag = "EditText"
-    else if w.type == "image" do tag = "ImageView"
-    else if w.type == "spacer" do tag = "Space"
-    else if w.type == "column" || w.type == "row" do tag = "LinearLayout"
+    switch widget.type {
+    case "column", "row": tag = "LinearLayout"
+    case "text":         tag = "TextView"
+    case "button":       tag = "Button"
+    case "input":        tag = "EditText"
+    case "image":        tag = "ImageView"
+    case "spacer":       tag = "Space"
+    }
 
-    strings.write_string(b, pad)
-    strings.write_string(b, fmt.tprintf("<%s\n", tag))
-    if w.id != "" {
-        strings.write_string(b, pad)
-        strings.write_string(b, fmt.tprintf("    android:id=\"@+id/%s\"\n", w.id))
+    fmt.sbprintf(builder, "%s<%s\n", pad, tag)
+    if widget.id != "" do fmt.sbprintf(builder, "%s    android:id=\"@+id/%s\"\n", pad, xml_escape(widget.id))
+
+    width := widget.width
+    height := widget.height
+    if width == "" {
+        width = "wrap_content"
+        if widget.type == "column" || widget.type == "row" do width = "match_parent"
     }
-    width := "wrap_content"
-    height := "wrap_content"
-    if w.width != "" do width = w.width
-    if w.height != "" do height = w.height
-    strings.write_string(b, pad)
-    strings.write_string(b, fmt.tprintf("    android:layout_width=\"%s\"\n", width))
-    strings.write_string(b, pad)
-    strings.write_string(b, fmt.tprintf("    android:layout_height=\"%s\"", height))
-    if w.text != "" {
-        strings.write_string(b, "\n")
-        strings.write_string(b, pad)
-        strings.write_string(b, fmt.tprintf("    android:text=\"%s\"", w.text))
+    if height == "" {
+        height = "wrap_content"
     }
-    strings.write_string(b, " />\n\n")
+    fmt.sbprintf(builder, "%s    android:layout_width=\"%s\"\n", pad, xml_escape(width))
+    fmt.sbprintf(builder, "%s    android:layout_height=\"%s\"", pad, xml_escape(height))
+    if widget.type == "column" || widget.type == "row" {
+        direction := "vertical"
+        if widget.type == "row" do direction = "horizontal"
+        fmt.sbprintf(builder, "\n%s    android:orientation=\"%s\"", pad, direction)
+    }
+    if widget.margin != "" do fmt.sbprintf(builder, "\n%s    android:layout_margin=\"%s\"", pad, xml_escape(widget.margin))
+    if widget.padding != "" do fmt.sbprintf(builder, "\n%s    android:padding=\"%s\"", pad, xml_escape(widget.padding))
+
+    text_attr := "text"
+    if widget.type == "input" do text_attr = "hint"
+    if widget.type == "image" do text_attr = "contentDescription"
+    if widget.text != "" && widget.type != "image" {
+        fmt.sbprintf(builder, "\n%s    android:%s=\"%s\"", pad, text_attr, xml_escape(widget.text))
+    } else if widget.type == "image" && widget.text != "" {
+        fmt.sbprintf(builder, "\n%s    android:contentDescription=\"%s\"", pad, xml_escape(widget.text))
+    }
+    if widget.type == "image" && widget.src != "" {
+        fmt.sbprintf(builder, "\n%s    android:src=\"%s\"", pad, xml_escape(widget.src))
+    }
+
+    if len(widget.children) == 0 {
+        strings.write_string(builder, " />\n")
+        return
+    }
+    strings.write_string(builder, ">\n")
+    for child in widget.children {
+        write_widget(builder, child, indent+1)
+    }
+    fmt.sbprintf(builder, "%s</%s>\n", pad, tag)
 }
 
 @(private)
-generate_screen_base :: proc(model: parser.AppModel, s: parser.Screen, class_name: string) -> string {
-    b: strings.Builder
-    strings.builder_init(&b)
-    defer strings.builder_destroy(&b)
-    strings.write_string(&b, "// asstudio:generated v1 DO NOT EDIT\n")
-    strings.write_string(&b, fmt.tprintf("package %s;\n\n", model.app.pckg))
-    strings.write_string(&b, "import android.os.Bundle;\n")
-    strings.write_string(&b, "import android.view.View;\n")
-    strings.write_string(&b, "import android.widget.Button;\n")
-    strings.write_string(&b, "import android.widget.TextView;\n")
-    strings.write_string(&b, "import androidx.appcompat.app.AppCompatActivity;\n\n")
-    strings.write_string(&b, fmt.tprintf("public abstract class %sScreenBase extends AppCompatActivity {\n", class_name))
+generate_screen_base :: proc(model: parser.AppModel, screen: parser.Screen, templates_dir: string) -> (string, string) {
+    class_name := screen_class_name(screen.id)
+    imports := `import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.Space;
+import android.widget.TextView;`
 
-    for w in s.layout.children {
-        if w.id == "" do continue
-        jt := "View"
-        if w.type == "text" do jt = "TextView"
-        if w.type == "button" do jt = "Button"
-        strings.write_string(&b, fmt.tprintf("    protected %s %s;\n", jt, w.id))
+    fields: strings.Builder
+    find_views: strings.Builder
+    click_listeners: strings.Builder
+    abstract_handlers: strings.Builder
+    state_fields: strings.Builder
+    state_find_views: strings.Builder
+    state_methods: strings.Builder
+    strings.builder_init(&fields)
+    strings.builder_init(&find_views)
+    strings.builder_init(&click_listeners)
+    strings.builder_init(&abstract_handlers)
+    strings.builder_init(&state_fields)
+    strings.builder_init(&state_find_views)
+    strings.builder_init(&state_methods)
+    defer strings.builder_destroy(&fields)
+    defer strings.builder_destroy(&find_views)
+    defer strings.builder_destroy(&click_listeners)
+    defer strings.builder_destroy(&abstract_handlers)
+    defer strings.builder_destroy(&state_fields)
+    defer strings.builder_destroy(&state_find_views)
+    defer strings.builder_destroy(&state_methods)
+
+    write_widget_fields(&fields, screen.layout.children[:], 1)
+    write_widget_find_views(&find_views, screen.layout.children[:], 2)
+    write_click_listeners(&click_listeners, screen.layout.children[:], 2)
+
+    handlers: map[string]bool
+    handler_order: [dynamic]string
+    defer delete(handlers)
+    defer delete(handler_order)
+    collect_handlers(&handlers, &handler_order, screen.layout.children[:])
+    if has_state(screen, "error") && !handlers["onRetry"] {
+        handlers["onRetry"] = true
+        append(&handler_order, "onRetry")
     }
-    if len(s.states) > 0 {
-        for st in s.states {
-            field := camel(fmt.tprintf("%s_state_%s", s.id, st))
-            strings.write_string(&b, fmt.tprintf("    private View %s;\n", field))
+    for handler in handler_order {
+        fmt.sbprintf(&abstract_handlers, "    protected abstract void %s();\n", handler)
+    }
+
+    for state in screen.states {
+        field_name := state_field_name(screen.id, state)
+        state_id := fmt.tprintf("%s_state_%s", screen.id, state)
+        fmt.sbprintf(&state_fields, "    private View %s;\n", field_name)
+        fmt.sbprintf(&state_find_views, "        %s = findViewById(R.id.%s);\n", field_name, state_id)
+        fmt.sbprintf(&state_methods, "            case \"%s\":\n                showState(%s);\n                return;\n", state, field_name)
+    }
+    if has_state(screen, "error") {
+        error_retry_field := strings.concatenate({state_field_name(screen.id, "error"), "Retry"})
+        fmt.sbprintf(&fields, "    protected Button %s;\n", error_retry_field)
+        fmt.sbprintf(&find_views, "        %s = findViewById(R.id.%s_state_error_retry);\n", error_retry_field, screen.id)
+        fmt.sbprintf(&click_listeners, "        %s.setOnClickListener(v -> onRetry());\n", error_retry_field)
+    }
+
+    state_api := ""
+    initial_state := ""
+    if len(screen.states) > 0 {
+        initial_state = screen.states[0]
+        state_api = fmt.tprintf(`
+    public void setState(String state) {
+        switch (state) {
+%s            default:
+                throw new IllegalArgumentException("Unknown state for %s: " + state);
         }
     }
-    strings.write_string(&b, "\n")
-    strings.write_string(&b, "    @Override\n")
-    strings.write_string(&b, "    protected void onCreate(Bundle savedInstanceState) {\n")
-    strings.write_string(&b, "        super.onCreate(savedInstanceState);\n")
-    strings.write_string(&b, fmt.tprintf("        setContentView(R.layout.%s);\n\n", s.id))
-    for w in s.layout.children {
-        if w.id == "" do continue
-        strings.write_string(&b, fmt.tprintf("        %s = findViewById(R.id.%s);\n", w.id, w.id))
-    }
-    if len(s.states) > 0 {
-        for st in s.states {
-            field := camel(fmt.tprintf("%s_state_%s", s.id, st))
-            rid := fmt.tprintf("%s_state_%s", s.id, st)
-            strings.write_string(&b, fmt.tprintf("        %s = findViewById(R.id.%s);\n", field, rid))
+
+    private void showState(View visible) {
+`, strings.to_string(state_methods), screen.id)
+        for state in screen.states {
+            fmt.sbprintf(&state_api, "        %s.setVisibility(%s == visible ? View.VISIBLE : View.GONE);\n", state_field_name(screen.id, state), state_field_name(screen.id, state))
         }
+        strings.write_string(&state_api, "    }\n")
     }
-    strings.write_string(&b, "\n")
-    for w in s.layout.children {
-        if w.on_click != "" && w.id != "" {
-            method := strings.concatenate({"on", capitalize(w.on_click)})
-            strings.write_string(&b, fmt.tprintf("        %s.setOnClickListener(v -> %s());\n", w.id, method))
-        }
-    }
-    for st in s.states {
-        if st == "error" {
-            rid := fmt.tprintf("%s_state_error_retry", s.id)
-            strings.write_string(&b, fmt.tprintf("        findViewById(R.id.%s).setOnClickListener(v -> onRetry());\n", rid))
-        }
-    }
-    if len(s.states) > 0 {
-        strings.write_string(&b, fmt.tprintf("\n        setState(\"%s\");\n", s.states[0]))
-    }
-    strings.write_string(&b, "    }\n\n")
-    for w in s.layout.children {
-        if w.on_click != "" {
-            method := strings.concatenate({"on", capitalize(w.on_click)})
-            strings.write_string(&b, fmt.tprintf("    protected abstract void %s();\n\n", method))
-        }
-    }
-    if len(s.states) > 0 {
-        strings.write_string(&b, "    public void setState(String state) {\n")
-        for st in s.states {
-            field := camel(fmt.tprintf("%s_state_%s", s.id, st))
-            strings.write_string(&b, fmt.tprintf("        %s.setVisibility(\"%s\".equals(state) ? View.VISIBLE : View.GONE);\n", field, st))
-        }
-        strings.write_string(&b, "    }\n")
-    }
-    strings.write_string(&b, "}\n")
-    return strings.clone(strings.to_string(b))
+
+    values := make(map[string]string)
+    defer delete(values)
+    values["package"] = model.app.pckg
+    values["screen.class"] = class_name
+    values["screen.id"] = screen.id
+    values["imports"] = imports
+    values["fields"] = strings.to_string(fields)
+    values["find.views"] = strings.to_string(find_views)
+    values["state.fields"] = strings.to_string(state_fields)
+    values["state.find.views"] = strings.to_string(state_find_views)
+    values["click.listeners"] = strings.to_string(click_listeners)
+    values["abstract.handlers"] = strings.to_string(abstract_handlers)
+    values["state.api"] = state_api
+    values["state.initialization"] = ""
+    if initial_state != "" do values["state.initialization"] = fmt.tprintf("        setState(\"%s\");\n", initial_state)
+
+    return render_named_template(templates_dir, "java/ScreenBase.java.in", values)
 }
 
 @(private)
-generate_activity :: proc(model: parser.AppModel, s: parser.Screen, class_name: string) -> string {
-    b: strings.Builder
-    strings.builder_init(&b)
-    defer strings.builder_destroy(&b)
-    strings.write_string(&b, fmt.tprintf("package %s;\n\n", model.app.pckg))
-    strings.write_string(&b, "// User-owned file: asstudio never overwrites it once it exists.\n")
-    strings.write_string(&b, "// Handler bodies are yours; the base class is regenerated around them.\n")
-    strings.write_string(&b, fmt.tprintf("public class %sActivity extends %sScreenBase {\n", class_name, class_name))
-    for w in s.layout.children {
-        if w.on_click != "" {
-            method := strings.concatenate({"on", capitalize(w.on_click)})
-            strings.write_string(&b, fmt.tprintf("    @Override\n    protected void %s() {\n        // TODO: implement %s()\n    }\n", method, method))
+write_widget_fields :: proc(builder: ^strings.Builder, widgets: []parser.Widget, indent: int) {
+    pad := strings.repeat("    ", indent)
+    defer delete(pad)
+    for widget in widgets {
+        if widget.id != "" {
+            fmt.sbprintf(builder, "%sprotected %s %s;\n", pad, java_view_type(widget.type), widget.id)
+        }
+        write_widget_fields(builder, widget.children[:], indent)
+    }
+}
+
+@(private)
+write_widget_find_views :: proc(builder: ^strings.Builder, widgets: []parser.Widget, indent: int) {
+    pad := strings.repeat("    ", indent)
+    defer delete(pad)
+    for widget in widgets {
+        if widget.id != "" do fmt.sbprintf(builder, "%s%s = findViewById(R.id.%s);\n", pad, widget.id, widget.id)
+        write_widget_find_views(builder, widget.children[:], indent)
+    }
+}
+
+@(private)
+write_click_listeners :: proc(builder: ^strings.Builder, widgets: []parser.Widget, indent: int) {
+    pad := strings.repeat("    ", indent)
+    defer delete(pad)
+    for widget in widgets {
+        if widget.on_click != "" {
+            method := strings.concatenate({"on", capitalize(widget.on_click)})
+            fmt.sbprintf(builder, "%s%s.setOnClickListener(v -> %s());\n", pad, widget.id, method)
+        } else if widget.navigate_to != "" {
+            target := screen_class_name(widget.navigate_to)
+            fmt.sbprintf(builder, "%s%s.setOnClickListener(v -> startActivity(new Intent(this, %sActivity.class)));\n", pad, widget.id, target)
+        }
+        write_click_listeners(builder, widget.children[:], indent)
+    }
+}
+
+@(private)
+collect_handlers :: proc(handlers: ^map[string]bool, ordered: ^[dynamic]string, widgets: []parser.Widget) {
+    for widget in widgets {
+        if widget.on_click != "" {
+            method := strings.concatenate({"on", capitalize(widget.on_click)})
+            if !(*handlers)[method] {
+                (*handlers)[method] = true
+                append(ordered, method)
+            }
+        }
+        collect_handlers(handlers, ordered, widget.children[:])
+    }
+}
+
+@(private)
+generate_activity :: proc(model: parser.AppModel, screen: parser.Screen, templates_dir: string) -> (string, string) {
+    handlers: map[string]bool
+    handler_order: [dynamic]string
+    defer delete(handlers)
+    defer delete(handler_order)
+    collect_handlers(&handlers, &handler_order, screen.layout.children[:])
+    if has_state(screen, "error") && !handlers["onRetry"] {
+        handlers["onRetry"] = true
+        append(&handler_order, "onRetry")
+    }
+
+    handler_stubs: strings.Builder
+    strings.builder_init(&handler_stubs)
+    defer strings.builder_destroy(&handler_stubs)
+    for handler in handler_order {
+        action := handler[2:]
+        if model.app.runtime_mode == parser.RUNTIME_JAVA_XML_ODIN_JNI {
+            fmt.sbprintf(&handler_stubs, `    @Override
+    protected void %s() {
+        String output = getCacheDir().getAbsolutePath() + "/asstudio-result.json";
+        int status = NativeBridge.dispatch("%s", "{}", output);
+        if (status != 0) android.util.Log.e("ASStudio", "Odin action failed with status " + status);
+    }
+
+`, handler, action)
+        } else {
+            fmt.sbprintf(&handler_stubs, `    @Override
+    protected void %s() {
+        // TODO: implement this app action in your own Java code.
+    }
+
+`, handler)
         }
     }
-    strings.write_string(&b, "}\n")
-    return strings.clone(strings.to_string(b))
+
+    values := make(map[string]string)
+    defer delete(values)
+    values["package"] = model.app.pckg
+    values["screen.class"] = screen_class_name(screen.id)
+    values["handler.stubs"] = strings.to_string(handler_stubs)
+    return render_named_template(templates_dir, "java/Activity.java.in", values)
+}
+
+@(private)
+generate_native_bridge_java :: proc(model: parser.AppModel, templates_dir: string) -> (string, string) {
+    values := make(map[string]string)
+    defer delete(values)
+    values["package"] = model.app.pckg
+    return render_named_template(templates_dir, "java/NativeBridge.java.in", values)
+}
+
+@(private)
+generate_jni_bridge :: proc(model: parser.AppModel, templates_dir: string) -> (string, string) {
+    class_name := strings.concatenate({package_to_path(model.app.pckg), "/NativeBridge"})
+    values := make(map[string]string)
+    defer delete(values)
+    values["package.path"] = class_name[:len(class_name)-len("/NativeBridge")]
+    values["package.class.path"] = class_name
+    return render_named_template(templates_dir, "jni/register_natives.odin.in", values)
 }
 
 @(private)
@@ -268,19 +564,45 @@ screen_class_name :: proc(id: string) -> string {
 }
 
 @(private)
-package_to_path :: proc(pkg: string) -> string {
-    pckgd, _ := strings.replace_all(pkg, ".", "/")
-    return pckgd
+state_field_name :: proc(screen_id, state: string) -> string {
+    return fmt.tprintf("%sState%s", screen_id, capitalize(state))
 }
 
 @(private)
-capitalize :: proc(s: string) -> string {
-    if len(s) == 0 do return s
+package_to_path :: proc(package_name: string) -> string {
+    path, _ := strings.replace_all(package_name, ".", "/")
+    return path
+}
+
+@(private)
+java_view_type :: proc(widget_type: string) -> string {
+    switch widget_type {
+    case "column", "row": return "LinearLayout"
+    case "text":         return "TextView"
+    case "button":       return "Button"
+    case "input":        return "EditText"
+    case "image":        return "ImageView"
+    case "spacer":       return "Space"
+    }
+    return "View"
+}
+
+@(private)
+has_state :: proc(screen: parser.Screen, expected: string) -> bool {
+    for state in screen.states {
+        if state == expected do return true
+    }
+    return false
+}
+
+@(private)
+capitalize :: proc(value: string) -> string {
+    if len(value) == 0 do return ""
     b: strings.Builder
     strings.builder_init(&b)
     defer strings.builder_destroy(&b)
     first := true
-    for r in s {
+    for r in value {
         if first {
             strings.write_rune(&b, unicode.to_upper(r))
             first = false
@@ -292,16 +614,37 @@ capitalize :: proc(s: string) -> string {
 }
 
 @(private)
-camel :: proc(s: string) -> string {
-    parts := strings.split(s, "_")
-    defer delete(parts)
-    if len(parts) == 0 do return s
+xml_escape :: proc(value: string) -> string {
     b: strings.Builder
     strings.builder_init(&b)
     defer strings.builder_destroy(&b)
-    strings.write_string(&b, parts[0])
-    for i := 1; i < len(parts); i += 1 {
-        strings.write_string(&b, capitalize(parts[i]))
+    for char in value {
+        switch char {
+        case '&':  strings.write_string(&b, "&amp;")
+        case '<':  strings.write_string(&b, "&lt;")
+        case '>':  strings.write_string(&b, "&gt;")
+        case '"': strings.write_string(&b, "&quot;")
+        case '\'': strings.write_string(&b, "&apos;")
+        case:      strings.write_rune(&b, char)
+        }
     }
     return strings.clone(strings.to_string(b))
+}
+
+@(private)
+render_named_template :: proc(templates_dir, relative_path: string, values: map[string]string) -> (string, string) {
+    full_path, path_err := filepath.join({templates_dir, relative_path}, context.temp_allocator)
+    if path_err != nil {
+        return "", fmt.tprintf("could not construct template path for %s", relative_path)
+    }
+    template, ok := load_template(full_path)
+    if !ok {
+        return "", fmt.tprintf("template not found or unreadable: %s", full_path)
+    }
+    defer delete(template)
+    rendered, render_err, ok := render(template, values)
+    if !ok {
+        return "", fmt.tprintf("template %s: %s", relative_path, render_err.message)
+    }
+    return rendered, ""
 }

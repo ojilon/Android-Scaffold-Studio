@@ -1,100 +1,46 @@
-# Codegen and Templates
+# Generation and template ownership
 
-## Division of Labour
+The generator returns `GeneratedFile { path, content, user_owned }` records. The app layer creates directories, applies overwrite rules, tracks generated paths, and copies model assets. Templates describe reusable Android structure; user behavior belongs in separate project files.
 
-```
-codegen::generate(model, templates) -> GenerationOutput { files: [{ relative_path, content, user_owned }] }
-scaffolder::write_output(output, dir) -> WriteReport { written, skipped }
-```
+## Main templates
 
-`codegen` is a pure function: no disk access, no globals. That is what makes the
-golden test a plain string comparison and what will let the Phase 3 UI show text
-before writing it. `scaffolder` owns the directory layout and the
-generated/user-owned overwrite policy.
+- `templates/android/AndroidManifest.xml.in`
+- `templates/xml/layout.xml.in`
+- `templates/java/ScreenBase.java.in`, `Activity.java.in`, `NativeBridge.java.in`
+- `templates/gradle/settings.gradle.in`, `build.gradle.in`, `app.build.gradle.in`, `gradle.properties.in`
+- `templates/jni/register_natives.odin.in`
+- `templates/odin/logic.odin.in`, `native_activity_main.odin.in`
 
-Both are free functions over structs (`TemplateSet`, `GeneratedFile`,
-`GenerationOutput`, `WriteReport`); there are no classes in the pipeline.
+The renderer supports `{{dotted.name}}` substitutions. Loops and conditional fragments are assembled in Odin before template rendering. Keep model values escaped for XML, Java/Groovy strings, or JSON at the boundary where they are inserted.
 
-## Templates
+For modern AGP compatibility, the Gradle manifest omits the legacy manifest `package`, `uses-sdk`, and version attributes; Gradle's `namespace`, `minSdk`, `targetSdk`, and version fields are authoritative. The `odin_bundle` manifest includes `package` because the upstream AAPT2 bundler consumes it, while that bundler supplies its own SDK/version link flags.
 
-Templates live in `templates/` and are read at run time, never compiled in:
+## Generated project paths
 
-| File | Used for |
-|---|---|
-| `templates/xml/layout.xml.in` | screens without states (`LinearLayout` root) |
-| `templates/xml/layout_states.xml.in` | screens with states (`FrameLayout` root) |
-| `templates/java/ScreenBase.java.in` | the generated `<Screen>ScreenBase.java` |
-| `templates/java/Activity.java.in` | the user-owned `<Screen>Activity.java` |
-| `templates/android/AndroidManifest.xml.in` | the manifest |
-| `templates/gradle/build.gradle.in` | Phase 2 placeholder |
-| `templates/cpp/jni_json_bridge/` | Phase 2 stub + README (design in docs/05) |
-
-`scaffolder::default_template_directory()` returns the `templates/` path recorded
-by CMake at configure time, so the CLI and the tests work from any working
-directory. `--templates <dir>` overrides it.
-
-## The Renderer
-
-Phase 1 uses our own renderer (`codegen/Template.h`), not inja:
-
-- `{{dotted.path}}` substitution from a JSON value; whitespace inside braces is
-  ignored (`{{ app.package }}`).
-- No loops, no conditionals, no includes. Loops and fragments are built in C++
-  and passed in as pre-rendered strings - that is why the templates contain
-  placeholders such as `{{screen.fields}}` or `{{layout.stateViews}}`.
-- Inserted text is never rescanned, so a value containing `{{` cannot loop.
-- An unknown placeholder or a non-string value is an **error**, reported with
-  the template name. Silent leftovers would end up in generated Java.
-
-Adopting `inja` stays an open decision (docs/DECISIONS.md); it is heavy for the
-target hardware and unnecessary while the only constructs are substitutions.
-
-## Generated Artefacts
-
-Per screen:
-
-1. `res/layout/<screen>.xml` - generated, always overwritten.
-2. `java/<package path>/<Screen>ScreenBase.java` - generated, always
-   overwritten. Contains: `setContentView(R.layout.<screen>)`, one typed field
-   and one `findViewById` per widget id, click listeners wired to abstract
-   handlers, `protected abstract void on<Name>();` per handler, and
-   `setState(String)` plus its initial call when states are declared. Imports
-   are limited to types actually used and sorted as Android Studio would.
-3. `java/<package path>/<Screen>Activity.java` - user-owned, written only if
-   missing. `extends <Screen>ScreenBase` and overrides the handlers with TODO
-   bodies.
-4. `AndroidManifest.xml` - generated once, one `<activity>` per screen. The
-   first screen gets the MAIN/LAUNCHER intent filter and `exported="true"`; all
-   others get `exported="false"`. That attribute is required from targetSdk 31
-   and forgetting it is a classic install-time failure.
-
-Marker comments: `<!-- asstudio:generated v1 DO NOT EDIT -->` for XML,
-`// asstudio:generated v1 DO NOT EDIT` for Java. User-owned files never carry
-one.
-
-## Layout XML Conventions
-
-- Model `column`/`row` become `LinearLayout` with the matching orientation.
-- Attribute order is fixed (id, size, orientation, margin, padding, text) so the
-  output is diff-stable.
-- Values are XML-escaped (`&`, `<`, `>`, `"`, `'`), so "Fish & Chips" survives.
-- Children are separated by blank lines and the file ends with a newline; the
-  generator always writes LF.
-- State views are synthesized in C++ (they are not model widgets) and passed to
-  the states template as one fragment.
-
-## Golden Test
-
-`docs/golden/hello/` mirrors the output tree:
-
-```
-AndroidManifest.xml
-res/layout/home.xml
-java/com/oji/hello/HomeScreenBase.java
-java/com/oji/hello/HomeActivity.java
+```text
+model.json                                      copied input model; editable source
+asstudio.project.json                          user-owned build choices
+.asstudio/generated-files.txt                  generated-path manifest
+settings.gradle, build.gradle, gradle.properties
+app/build.gradle
+app/src/main/AndroidManifest.xml
+app/src/main/res/{layout,values}/...
+app/src/main/java/<package>/<Screen>ScreenBase.java   regenerated
+app/src/main/java/<package>/<Screen>Activity.java     user-owned starter
+app/src/main/java/<package>/NativeBridge.java         JNI runtime only; generated
+native/bridge.odin                               JNI runtime only; generated
+native/logic.odin                                JNI runtime only; user-owned
+native/main.odin                                 NativeActivity only; user-owned
+app/src/main/assets/...                          model-declared Android assets
+resources/res/...                                model-declared Android resources
 ```
 
-`tests/test_codegen.cpp` generates from `samples/hello.json`, compares every
-file byte-for-byte after normalising CRLF, and also checks the `user_owned`
-flags, the escaping, the no-states case, and that `write_output` leaves an
-existing `HomeActivity.java` untouched.
+The project also contains `.gitignore`, an initial README, and empty asset/resource folders. Existing user-owned project README/config/Activity/Odin logic is never rewritten. Generated files are refreshed; stale paths recorded as generated are cleaned up when they are no longer emitted.
+
+## Handwritten logic
+
+- For `java_xml`, implement actions in `<Screen>Activity.java` and add new Java files as needed. Generated `ScreenBase` sets up views, click listeners, navigation, and state helpers.
+- For `java_xml_odin_jni`, the generated Activity starter dispatches a small action name through `NativeBridge`; implement action behavior in `native/logic.odin`. The generated JNI registration file is infrastructure, not business logic.
+- For `odin_native_activity`, customize `native/main.odin` to own the event loop, drawing, input, and application state. The template is a starter native-window fill, not a UI framework.
+
+Do not edit generated `ScreenBase`, manifest, layout, Gradle, JNI bridge, or generated-path metadata by hand. Extend the model or template and regenerate. See `docs/05-jni-json-bridge.md` for the bridge's current boundary and limitations.

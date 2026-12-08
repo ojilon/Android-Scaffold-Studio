@@ -1,0 +1,58 @@
+// asstudio:generated v2 DO NOT EDIT
+// JNI_OnLoad registers one stable Java method; business logic stays in logic.odin.
+package engine
+
+import android "core:sys/android"
+
+@(export)
+JNI_OnLoad :: proc "c" (vm: ^android.JavaVM, reserved: rawptr) -> android.jint {
+    _ = reserved
+    android.jni_set_vm(vm)
+
+    env: ^android.JNIEnv
+    if vm->GetEnv((^rawptr)(&env), android.JNI_VERSION_1_6) != android.JNI_OK || env == nil {
+        return android.JNI_ERR
+    }
+
+    bridge_class := env->FindClass("{{package.class.path}}")
+    if bridge_class == nil {
+        return android.JNI_ERR
+    }
+    defer env->DeleteLocalRef(bridge_class)
+
+    methods := [?]android.JNINativeMethod{
+        {"dispatch", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I", rawptr(native_dispatch)},
+    }
+    if env->RegisterNatives(bridge_class, &methods[0], android.jint(len(methods))) != android.JNI_OK {
+        if env->ExceptionCheck() != android.JNI_FALSE do env->ExceptionClear()
+        return android.JNI_ERR
+    }
+    return android.JNI_VERSION_1_6
+}
+
+native_dispatch :: proc "c" (
+    env: ^android.JNIEnv,
+    bridge_class: android.jclass,
+    action_value: android.jstring,
+    request_value: android.jstring,
+    output_path_value: android.jstring,
+) -> android.jint {
+    _ = bridge_class
+    if action_value == nil || request_value == nil || output_path_value == nil {
+        return 2
+    }
+
+    action_chars := env->GetStringUTFChars(action_value, nil)
+    if action_chars == nil do return 2
+    defer env->ReleaseStringUTFChars(action_value, action_chars)
+
+    request_chars := env->GetStringUTFChars(request_value, nil)
+    if request_chars == nil do return 2
+    defer env->ReleaseStringUTFChars(request_value, request_chars)
+
+    output_path_chars := env->GetStringUTFChars(output_path_value, nil)
+    if output_path_chars == nil do return 2
+    defer env->ReleaseStringUTFChars(output_path_value, output_path_chars)
+
+    return android.jint(handle_action(string(action_chars), string(request_chars), string(output_path_chars)))
+}

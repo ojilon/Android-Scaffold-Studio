@@ -1,15 +1,5 @@
-# Core Module
+# Core package
 
-Foundation types that every other module is allowed to use. No Android
-knowledge, no UI, no JSON.
+`src/core/config.odin` resolves Android/Odin tool paths from explicit settings, environment variables, user config, and SDK subdirectory discovery. `config show` displays the resolved view; `config set` edits the user-level `asstudio` JSON file. `version.odin` holds the Studio CLI SemVer (`ASSTUDIO_VERSION`); it is distinct from Android app `versionCode`/`versionName` and model `schemaVersion`.
 
-| Header | Purpose |
-|---|---|
-| `core/Result.h` | `core::Result<T, E>` = `std::expected`, `core::Error`, `core::VoidResult`. The only error vocabulary across module boundaries. |
-| `core/FileSystem.h` | `core::fs`: non-throwing wrappers over `std::filesystem` (`read_text_file`, `write_text_file`, `create_directories`, ...). |
-| `core/Logger.h` | `core::logger::debug/info/warning/error`, one process-wide level. |
-| `core/Settings.h` | user settings value type (persistence is Phase 3). |
-| `core/Project.h` | reserved Android project description for Phase 2. |
-
-Everything here is a struct plus free functions; there are no classes. `core`
-depends on nothing but the standard library.
+This package should stay independent of app models, the CLI, Android UI, and generated projects. Platform-specific build decisions belong in the app/build layer. See `README.md` for precedence and config keys.

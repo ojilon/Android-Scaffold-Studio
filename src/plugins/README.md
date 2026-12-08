@@ -1,5 +1,3 @@
-# src/plugins (reserved)
+# Plugins package status
 
-Empty placeholder. The plugin API is not designed yet; docs/PluginAPI.md records
-the constraints any future design must respect (layering, `core::Result`
-boundaries, templates as data).
+Reserved. There is no plugin API or extension loader. Define package boundaries, validation rules, compatibility/versioning, and template ownership before adding plugin code. See `docs/08-roadmap.md`.

@@ -1,128 +1,122 @@
-# Android Scaffold Studio (Odin Rewrite)
+# Android Scaffold Studio
 
-**Branch:** `odin-rewrite`
+Android Scaffold Studio is an **Odin-first, CLI-first** project generator for Android apps. It turns a versioned JSON/JSON5 description into a reusable Android project structure, then connects validation, generated code, Gradle or Odin packaging, adb install/launch, and logcat.
 
-A native desktop CLI tool that turns one JSON app model into correct Android
-XML, Java, Gradle and Odin/JNI scaffolding — and refuses the model when it
-would produce code that crashes on the phone.
+The project is an experimental starting loop, not a finished visual IDE. The browser preview scaffold edits the model and previews XML layouts; it does not build APKs or call a backend. The CLI and JSON model remain the contract.
 
-This branch rewrites the original C++ core in **Odin** while keeping the same
-architecture and the same model → validate → generate pipeline. It also
-captures the proven patterns from **WayDirect** (Material 3 Java/XML UI + Odin
-native engine + file-backed JNI results) into reusable templates.
+## Three app approaches
 
-## Why Odin
+Set `app.runtime` in the model:
 
-- Easier to read and modify than C++ for developers who learn by reading AI
-  code and then making changes themselves.
-- Official Android target (`-subtarget:android`, `odin bundle android`).
-- Clean FFI / JNI story; the same language can own both the scaffold tool and
-  the generated native engine.
-- Good enough tooling, fast compile times, simple project structure.
+| Runtime | Generated/build shape | Best for |
+|---|---|---|
+| `java_xml` | Java Activities + Android XML + Gradle | Standard Android screens and Java logic |
+| `java_xml_odin_jni` | Java/XML Activities, generated JNI registration and NativeBridge, Odin shared library, Gradle APK | Java-led UI with Odin-owned native actions |
+| `odin_native_activity` | Odin `core:sys/android/native_app_glue` starter and NativeActivity manifest; APK via `odin bundle android` by default | Odin-owned native window/UI, without XML screens |
 
-## Architecture (unchanged)
+Odin Android targets require API 29 or newer and an Android NDK. The Java/XML starter defaults to minSdk 26, targetSdk 34, and compileSdk 36; Odin JNI/NativeActivity default to minSdk 29 while keeping targetSdk 34 and compileSdk 36. See [the Odin Android reference notes](docs/odin-android-reference.md) for upstream bindings and package boundaries.
 
-```
-model.json → load → VALIDATE (Android rules) → codegen (templates) → files
-                                                              ↓
-                                                    Gradle builds APK
-                                                    Odin builds .so
-```
+The Studio CLI release uses SemVer (`asstudio --version`, initially `0.1.0`), independently from Android app `versionCode`/`versionName` and model `schemaVersion`. See the [Windows 11 toolchain guide](docs/09-windows-setup.md) and [versioning/release guide](docs/10-versioning-and-releases.md) for the supplied Gradle 9.9.3, JDK 21, Android SDK/NDK, pnpm, and TypeScript setup.
 
-Layers (same dependency rule as the C++ version):
+## Quick start
 
-```
-core  ←  parser  ←  validator  ←  codegen  ←  scaffolder  ←  app
-```
-
-- **core** – Result, logger, filesystem, settings
-- **parser** – AppModel structs + JSON loader
-- **validator** – V001… rules over the loaded model
-- **codegen** – pure functions that turn (model, templates) into file text
-- **scaffolder** – loads templates, writes the output tree (generated vs
-  user-owned overwrite policy)
-- **app** – CLI
-
-## Quick Start
+Requires a compatible Odin compiler. Gradle-based APKs also need a JDK, Android SDK, and Gradle (or a project Gradle wrapper). Odin runtimes additionally need the Android NDK. The CLI streams Gradle/Odin/adb output to the terminal; it does not download SDK components.
 
 ```sh
-# Requires Odin (dev-2026-11 or compatible) on PATH
-odin version
-
-# Build the CLI
+# Build the CLI from the repository root
 odin build src/app -out:build/asstudio -collection:src=src
 
-# Validate
+# Validate and generate a project from the Java/XML sample
 ./build/asstudio validate samples/hello.json
-
-# Generate
 ./build/asstudio generate samples/hello.json -o generated/hello
+
+# Build, install, launch, and follow filtered device logs
+./build/asstudio build generated/hello
+./build/asstudio install generated/hello --device <adb-serial>
+./build/asstudio run generated/hello --device <adb-serial>
+./build/asstudio logcat generated/hello --device <adb-serial> --filter AndroidRuntime:E
+
+# Or run the integrated build → install → launch → logcat loop
+./build/asstudio test generated/hello --device <adb-serial> --clear-logcat
 ```
 
-Generated layout (mirrors the original golden):
+`asstudio test` follows logcat until Ctrl+C. Add `--no-logcat` for a non-streaming test step; `--no-build`, `--no-install`, and `--no-launch` let you reuse intermediate results. For models with declared assets, source paths resolve relative to the JSON file and are copied into the generated project.
 
-```
-AndroidManifest.xml
-res/layout/home.xml
-java/com/oji/hello/HomeScreenBase.java   (generated, always overwritten)
-java/com/oji/hello/HomeActivity.java     (user-owned, never overwritten)
-```
+The Windows build command is `tools\build-cli.bat`; on macOS/Linux use `tools/build-cli.sh`.
 
-When a screen declares `"backend": "odin_jni"` the generator also emits:
+## Configuration
 
-```
-native/
-  jni/…_jni.odin          # thin JNI_OnLoad + Java_* exports
-  odin/…_core.odin        # action router + C ABI
-  build-android.ps1 / .sh # produces lib….so → jniLibs/
-```
+Tool configuration is optional when environment variables are set. Environment paths take precedence over the user config file:
 
-## WayDirect patterns captured as templates
-
-| Pattern | Location | Notes |
-|---------|----------|-------|
-| Screen states (loading / content / error) | `templates/xml/screen_states.xml.in` | FrameLayout + three state views |
-| Material 3 Java shell | `templates/java/ScreenBase.java.in` | ViewBinding-ready, abstract handlers |
-| File-backed JNI results | `templates/jni/file_result_bridge.odin.in` | Request path + output path; native writes JSON/file, Java reads it |
-| Odin native engine skeleton | `templates/odin/engine_core.odin.in` | Action router, private app-home paths |
-| Gradle + ABI filter | `templates/gradle/` | arm64-v8a default, Material 3 deps |
-| Theme / chrome tokens | `templates/android/themes.xml.in` | Starting point for Material 3 |
-
-## Generated vs user-owned
-
-- Files that start with `<!-- asstudio:generated … -->` or
-  `// asstudio:generated …` are always overwritten.
-- User-owned Activity / Fragment files are written **only if they do not
-  already exist**.
-
-## Project layout
-
-```
-src/
-  core/          Result, logger, fs, settings
-  parser/        AppModel + JSON loader
-  validator/     Android rules
-  codegen/       template renderer + generation
-  scaffolder/    disk writer + overwrite policy
-  app/           CLI (main)
-  jni/           shared helpers for generated JNI
-
-templates/
-  xml/  java/  android/  gradle/  odin/  jni/
-
-samples/         hello.json + invalid models
-docs/            vision, schema, rules, WayDirect notes, roadmap
-tools/           build scripts, odin helpers
-tests/           odin test packages
+```sh
+./build/asstudio config show
+./build/asstudio config set sdk /path/to/Android/Sdk
+./build/asstudio config set ndk /path/to/Android/Sdk/ndk/<version>
+./build/asstudio config set java_home /path/to/jdk
+./build/asstudio config set gradle /path/to/gradle
+./build/asstudio config set adb /path/to/platform-tools/adb
+./build/asstudio config set templates /path/to/Android-Scaffold-Studio/templates
 ```
 
-## Relationship to the C++ tree
+The config file is `~/.config/asstudio/config.json` (Windows: `%APPDATA%/asstudio/config.json`; `XDG_CONFIG_HOME` is respected). Odin also recognizes `ODIN_ANDROID_SDK` and `ODIN_ANDROID_NDK`; Android tools recognize `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and `JAVA_HOME`.
 
-The original C++ Phase-1 implementation remains on `main`. This branch is the
-experimental rewrite. Once the Odin CLI reaches feature parity (validate +
-generate matching the golden files) the plan is to make `odin-rewrite` the
-default development line and keep the C++ tree only as historical reference.
+Each generated project has an optional `asstudio.project.json` controlling `builder`, `variant`, optional `apkName`, `androidGradlePluginVersion` (default 9.3.2), `gradleTask`, `gradleArgs`, `nativeAbis`, and `odinMinimumOSVersion`. The file is user-owned and is not overwritten. `odin_bundle` is available only for `odin_native_activity`; its current upstream implementation fixes APK `minSdk` at 29 and version metadata at `1`/`1.0`, and targets the newest installed Android platform. Use `builder: "gradle"` for exact model SDK/version metadata or any other minSdk.
 
-## Status
+## Model and generated/user-owned split
 
-See [docs/STATUS.md](docs/STATUS.md).
+A minimal model looks like this:
+
+```json
+{
+  "schemaVersion": 1,
+  "app": {
+    "name": "Hello",
+    "package": "com.example.hello",
+    "runtime": "java_xml",
+    "versionCode": 1,
+    "versionName": "1.0",
+    "minSdk": 26,
+    "targetSdk": 34,
+    "compileSdk": 36
+  },
+  "screens": [{
+    "id": "home",
+    "states": ["loading", "content", "error"],
+    "layout": { "type": "column", "children": [
+      { "type": "text", "id": "title", "text": "Hello" },
+      { "type": "button", "id": "retry", "text": "Retry", "onClick": "retry" }
+    ] }
+  }]
+}
+```
+
+The complete schema, asset mapping, defaults, and validation rules are in [docs/02-model-schema.md](docs/02-model-schema.md) and [docs/03-validator-rules.md](docs/03-validator-rules.md).
+
+The generator separates reusable scaffold structure from handwritten logic:
+
+- Generated manifest, Gradle files, layouts, `*ScreenBase.java`, JNI registration, and configuration templates are refreshed on generation/build.
+- Existing user-owned `*Activity.java`, `native/logic.odin`, `native/main.odin`, `README.md`, and `asstudio.project.json` are preserved.
+- Keep app behavior in user-owned files or new files alongside them; do not hand-edit generated base files.
+
+Generation tracks generated paths in `.asstudio/generated-files.txt` to remove stale generated structure when a model changes. Asset source files remain project data; model-declared resource copies are refreshed from their source paths.
+
+## Browser preview scaffold
+
+A lightweight HTML/CSS/TypeScript preview lives in `web/`. It includes JSON5 model import, standard JSON export, basic app/screen/widget editing, XML-style state preview, a CLI command panel, and a JSON5 editor. It does **not** invoke Odin, Gradle, the Android SDK, or adb.
+
+```sh
+cd web
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+To check the frontend bundle: `pnpm build`; `pnpm check:version` verifies the CLI and web-package SemVer values match. The CI workflow checks the Odin build/tests and this pnpm-based web build. Future work can connect the UI to a local CLI/API while keeping the CLI as the source of truth. The future Odin-owned desktop/window UI is documented in [docs/07-ui-plan.md](docs/07-ui-plan.md).
+
+## Development and status
+
+```sh
+odin build src/app -out:build/asstudio -collection:src=src
+odin test tests/odin -collection:src=src
+```
+
+Read [docs/STATUS.md](docs/STATUS.md) for commands actually verified in this workspace, outstanding Android toolchain requirements, and known limitations. Long-term GUI, preview parity, template editing, XML/Java import, round-trip generation, release signing, and deeper Odin UI work are deliberately deferred; see [docs/08-roadmap.md](docs/08-roadmap.md).
