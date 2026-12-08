@@ -9,6 +9,8 @@ import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
 
+
+
 main :: proc() {
     if len(os.args) < 2 {
         print_help()
@@ -18,7 +20,10 @@ main :: proc() {
 }
 
 run_cli :: proc(args: []string) -> int {
-    if len(args) == 0 do return 2
+    if len(args) == 0 { 
+        return 2
+    }
+    
     command := args[0]
     rest := args[1:]
     switch command {
