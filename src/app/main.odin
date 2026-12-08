@@ -83,7 +83,7 @@ do_validate :: proc(args: []string) -> int {
         destroy_rule_violations(violations)
         return 0
     }
-    report_violations(violations)
+    report_violations(violations[:])
     destroy_rule_violations(violations)
     return 1
 }

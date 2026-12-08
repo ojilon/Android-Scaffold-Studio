@@ -95,7 +95,7 @@ validate_model_or_error :: proc(model: parser.AppModel) -> string {
         delete_violations(violations)
         return ""
     }
-    report_violations(violations)
+    report_violations(violations[:])
     delete_violations(violations)
     return "model validation failed"
 }

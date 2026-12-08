@@ -52,7 +52,7 @@ load_from_bytes :: proc(data: []byte) -> (AppModel, LoadError, bool) {
 
     if screens_value, found := root["screens"]; found {
         if screens, ok := json_value_array(screens_value); ok {
-            for index, item in screens {
+            for item, index in screens {
                 if screen_object, ok := json_value_object(item); ok {
                     append(&model.screens, load_screen(screen_object))
                 } else {
