@@ -26,7 +26,7 @@ load_from_bytes :: proc(data: []byte) -> (AppModel, LoadError, bool) {
     }
     defer json.destroy_value(value)
 
-    root, is_object := value.(json.Object)
+    root, is_object := json_value_object(value)
     if !is_object {
         return {}, LoadError{path = "$", message = "model root must be an object"}, false
     }
@@ -35,13 +35,13 @@ load_from_bytes :: proc(data: []byte) -> (AppModel, LoadError, bool) {
     model.schema_version = 1
     model.app = load_app({})
     if schema_value, found := root["schemaVersion"]; found {
-        if schema, ok := schema_value.(json.Integer); ok {
+        if schema, ok := json_value_integer(schema_value); ok {
             model.schema_version = int(schema)
         }
     }
 
     if app_value, found := root["app"]; found {
-        if app_object, ok := app_value.(json.Object); ok {
+        if app_object, ok := json_value_object(app_value); ok {
             destroy_app(&model.app)
             model.app = load_app(app_object)
         }
@@ -51,9 +51,9 @@ load_from_bytes :: proc(data: []byte) -> (AppModel, LoadError, bool) {
     }
 
     if screens_value, found := root["screens"]; found {
-        if screens, ok := screens_value.(json.Array); ok {
+        if screens, ok := json_value_array(screens_value); ok {
             for index, item in screens {
-                if screen_object, ok := item.(json.Object); ok {
+                if screen_object, ok := json_value_object(item); ok {
                     append(&model.screens, load_screen(screen_object))
                 } else {
                     destroy_model(&model)
@@ -106,30 +106,30 @@ load_app :: proc(object: json.Object) -> App {
     }
 
     if value, found := object["versionCode"]; found {
-        if integer, ok := value.(json.Integer); ok do app.version_code = int(integer)
+        if integer, ok := json_value_integer(value); ok do app.version_code = int(integer)
     }
     if value, found := object["minSdk"]; found {
-        if integer, ok := value.(json.Integer); ok do app.min_sdk = int(integer)
+        if integer, ok := json_value_integer(value); ok do app.min_sdk = int(integer)
     }
     if value, found := object["targetSdk"]; found {
-        if integer, ok := value.(json.Integer); ok do app.target_sdk = int(integer)
+        if integer, ok := json_value_integer(value); ok do app.target_sdk = int(integer)
     }
     if value, found := object["compileSdk"]; found {
-        if integer, ok := value.(json.Integer); ok do app.compile_sdk = int(integer)
+        if integer, ok := json_value_integer(value); ok do app.compile_sdk = int(integer)
     }
     if permissions_value, found := object["permissions"]; found {
-        if permissions, ok := permissions_value.(json.Array); ok {
+        if permissions, ok := json_value_array(permissions_value); ok {
             for permission in permissions {
-                if text, ok := permission.(json.String); ok {
+                if text, ok := json_value_string(permission); ok {
                     append(&app.permissions, strings.clone(text))
                 }
             }
         }
     }
     if assets_value, found := object["assets"]; found {
-        if assets, ok := assets_value.(json.Array); ok {
+        if assets, ok := json_value_array(assets_value); ok {
             for asset_value in assets {
-                if asset_object, ok := asset_value.(json.Object); ok {
+                if asset_object, ok := json_value_object(asset_value); ok {
                     asset: Asset
                     asset.kind = json_string(asset_object, "kind")
                     if asset.kind == "" do asset.kind = strings.clone("asset")
@@ -164,9 +164,9 @@ load_screen :: proc(object: json.Object) -> Screen {
 
     if states_value, found := object["states"]; found {
         screen.states_declared = true
-        if states, ok := states_value.(json.Array); ok {
+        if states, ok := json_value_array(states_value); ok {
             for state in states {
-                if text, ok := state.(json.String); ok {
+                if text, ok := json_value_string(state); ok {
                     append(&screen.states, strings.clone(text))
                 }
             }
@@ -174,7 +174,7 @@ load_screen :: proc(object: json.Object) -> Screen {
     }
 
     if layout_value, found := object["layout"]; found {
-        if layout_object, ok := layout_value.(json.Object); ok {
+        if layout_object, ok := json_value_object(layout_value); ok {
             screen.layout = load_layout(layout_object)
         }
     }
@@ -186,9 +186,9 @@ load_layout :: proc(object: json.Object) -> Layout {
     layout: Layout
     layout.type = json_string(object, "type")
     if children_value, found := object["children"]; found {
-        if children, ok := children_value.(json.Array); ok {
+        if children, ok := json_value_array(children_value); ok {
             for child in children {
-                if child_object, ok := child.(json.Object); ok {
+                if child_object, ok := json_value_object(child); ok {
                     append(&layout.children, load_widget(child_object))
                 }
             }
@@ -212,9 +212,9 @@ load_widget :: proc(object: json.Object) -> Widget {
     widget.navigate_to = json_string(object, "navigateTo")
 
     if children_value, found := object["children"]; found {
-        if children, ok := children_value.(json.Array); ok {
+        if children, ok := json_value_array(children_value); ok {
             for child in children {
-                if child_object, ok := child.(json.Object); ok {
+                if child_object, ok := json_value_object(child); ok {
                     append(&widget.children, load_widget(child_object))
                 }
             }
@@ -226,9 +226,49 @@ load_widget :: proc(object: json.Object) -> Widget {
 @(private)
 json_string :: proc(object: json.Object, key: string) -> string {
     if value, found := object[key]; found {
-        if text, ok := value.(json.String); ok {
+        if text, ok := json_value_string(value); ok {
             return strings.clone(text)
         }
     }
     return ""
+}
+
+@(private)
+json_value_object :: proc(value: json.Value) -> (json.Object, bool) {
+    switch variant in value {
+    case json.Object:
+        return variant, true
+    case:
+        return {}, false
+    }
+}
+
+@(private)
+json_value_array :: proc(value: json.Value) -> (json.Array, bool) {
+    switch variant in value {
+    case json.Array:
+        return variant, true
+    case:
+        return {}, false
+    }
+}
+
+@(private)
+json_value_integer :: proc(value: json.Value) -> (json.Integer, bool) {
+    switch variant in value {
+    case json.Integer:
+        return variant, true
+    case:
+        return 0, false
+    }
+}
+
+@(private)
+json_value_string :: proc(value: json.Value) -> (json.String, bool) {
+    switch variant in value {
+    case json.String:
+        return variant, true
+    case:
+        return "", false
+    }
 }

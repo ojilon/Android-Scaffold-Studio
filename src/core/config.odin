@@ -66,7 +66,7 @@ load_config :: proc() -> (ToolPaths, string, bool) {
     if parse_err != nil do return {}, path, false
     defer json.destroy_value(value)
 
-    object, ok := value.(json.Object)
+    object, ok := json_value_object(value)
     if !ok do return {}, path, false
 
     tools: ToolPaths
@@ -85,7 +85,7 @@ load_config :: proc() -> (ToolPaths, string, bool) {
 @(private)
 json_string :: proc(object: json.Object, key: string) -> string {
     if value, found := object[key]; found {
-        if text, ok := value.(json.String); ok {
+        if text, ok := json_value_string(value); ok {
             return strings.clone(text)
         }
     }
@@ -250,4 +250,24 @@ config_set :: proc(key, value: string) -> string {
         return fmt.tprintf("unknown key %q (valid: sdk, ndk, build_tools, platform, java_home, odin, gradle, adb, templates)", key)
     }
     return save_config(tools)
+}
+
+@(private)
+json_value_object :: proc(value: json.Value) -> (json.Object, bool) {
+    switch variant in value {
+    case json.Object:
+        return variant, true
+    case:
+        return {}, false
+    }
+}
+
+@(private)
+json_value_string :: proc(value: json.Value) -> (json.String, bool) {
+    switch variant in value {
+    case json.String:
+        return variant, true
+    case:
+        return "", false
+    }
 }

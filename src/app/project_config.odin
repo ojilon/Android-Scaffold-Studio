@@ -58,7 +58,7 @@ load_project_config :: proc(project_dir: string, model: parser.AppModel) -> (Pro
     if parse_err != nil do return config, fmt.tprintf("could not parse %s: %v", path, parse_err), false
     defer json.destroy_value(value)
 
-    object, ok := value.(json.Object)
+    object, ok := json_value_object(value)
     if !ok do return config, fmt.tprintf("%s must contain a JSON object", path), false
 
     replace_string(&config.builder, json_string(object, "builder"))
@@ -80,26 +80,26 @@ load_project_config :: proc(project_dir: string, model: parser.AppModel) -> (Pro
     }
 
     if value, found := object["odinMinimumOSVersion"]; found {
-        if integer, ok := value.(json.Integer); ok do config.odin_minimum_os_version = int(integer)
+        if integer, ok := json_value_integer(value); ok do config.odin_minimum_os_version = int(integer)
     }
 
     if value, found := object["nativeAbis"]; found {
-        if values, ok := value.(json.Array); ok {
+        if values, ok := json_value_array(value); ok {
             for abi in config.native_abis do delete(abi)
             delete(config.native_abis)
             for item in values {
-                if text, ok := item.(json.String); ok {
+                if text, ok := json_value_string(item); ok {
                     append(&config.native_abis, strings.clone(text))
                 }
             }
         }
     }
     if value, found := object["gradleArgs"]; found {
-        if values, ok := value.(json.Array); ok {
+        if values, ok := json_value_array(value); ok {
             for arg in config.gradle_args do delete(arg)
             delete(config.gradle_args)
             for item in values {
-                if text, ok := item.(json.String); ok {
+                if text, ok := json_value_string(item); ok {
                     append(&config.gradle_args, strings.clone(text))
                 }
             }
@@ -128,7 +128,7 @@ set_project_variant :: proc(config: ^ProjectConfig, model: parser.AppModel, valu
 @(private)
 json_string :: proc(object: json.Object, key: string) -> string {
     if value, found := object[key]; found {
-        if text, ok := value.(json.String); ok {
+        if text, ok := json_value_string(value); ok {
             return strings.clone(text)
         }
     }
@@ -182,4 +182,44 @@ package_tail_name :: proc(package_name: string) -> string {
         if package_name[index] == '.' do return package_name[index+1:]
     }
     return package_name
+}
+
+@(private)
+json_value_object :: proc(value: json.Value) -> (json.Object, bool) {
+    switch variant in value {
+    case json.Object:
+        return variant, true
+    case:
+        return {}, false
+    }
+}
+
+@(private)
+json_value_array :: proc(value: json.Value) -> (json.Array, bool) {
+    switch variant in value {
+    case json.Array:
+        return variant, true
+    case:
+        return {}, false
+    }
+}
+
+@(private)
+json_value_integer :: proc(value: json.Value) -> (json.Integer, bool) {
+    switch variant in value {
+    case json.Integer:
+        return variant, true
+    case:
+        return 0, false
+    }
+}
+
+@(private)
+json_value_string :: proc(value: json.Value) -> (json.String, bool) {
+    switch variant in value {
+    case json.String:
+        return variant, true
+    case:
+        return "", false
+    }
 }
