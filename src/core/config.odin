@@ -254,20 +254,18 @@ config_set :: proc(key, value: string) -> string {
 
 @(private)
 json_value_object :: proc(value: json.Value) -> (json.Object, bool) {
-    switch variant in value {
+    #partial switch variant in value {
     case json.Object:
         return variant, true
-    case:
-        return {}, false
     }
+    return {}, false
 }
 
 @(private)
 json_value_string :: proc(value: json.Value) -> (json.String, bool) {
-    switch variant in value {
+    #partial switch variant in value {
     case json.String:
         return variant, true
-    case:
-        return "", false
     }
+    return "", false
 }

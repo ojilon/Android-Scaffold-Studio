@@ -186,40 +186,36 @@ package_tail_name :: proc(package_name: string) -> string {
 
 @(private)
 json_value_object :: proc(value: json.Value) -> (json.Object, bool) {
-    switch variant in value {
+    #partial switch variant in value {
     case json.Object:
         return variant, true
-    case:
-        return {}, false
     }
+    return {}, false
 }
 
 @(private)
 json_value_array :: proc(value: json.Value) -> (json.Array, bool) {
-    switch variant in value {
+    #partial switch variant in value {
     case json.Array:
         return variant, true
-    case:
-        return {}, false
     }
+    return {}, false
 }
 
 @(private)
 json_value_integer :: proc(value: json.Value) -> (json.Integer, bool) {
-    switch variant in value {
+    #partial switch variant in value {
     case json.Integer:
         return variant, true
-    case:
-        return 0, false
     }
+    return 0, false
 }
 
 @(private)
 json_value_string :: proc(value: json.Value) -> (json.String, bool) {
-    switch variant in value {
+    #partial switch variant in value {
     case json.String:
         return variant, true
-    case:
-        return "", false
     }
+    return "", false
 }
