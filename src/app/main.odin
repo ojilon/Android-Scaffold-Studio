@@ -220,7 +220,7 @@ do_build :: proc(args: []string) -> int {
     defer delete(result.application_id)
 
     if install_after {
-        android_options.package = result.application_id
+        android_options.application_id = result.application_id
         android_options.apk_path = result.apk_path
         if error := install_apk(project_dir, android_options); error != "" {
             fmt.eprintf("%s\n", error)
@@ -228,7 +228,7 @@ do_build :: proc(args: []string) -> int {
         }
     }
     if launch_after {
-        android_options.package = result.application_id
+        android_options.application_id = result.application_id
         if error := launch_app(android_options); error != "" {
             fmt.eprintf("%s\n", error)
             return 1
@@ -279,7 +279,7 @@ do_install :: proc(args: []string) -> int {
             fmt.eprintf("%s\n", err)
             return 1
         }
-        options.package = package_id
+        options.application_id = package_id
         options.apk_path = apk_path
         defer delete(package_id)
         defer delete(apk_path)
@@ -301,7 +301,7 @@ do_run :: proc(args: []string) -> int {
         if argument == "--package" {
             value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
-            options.package = value
+            options.application_id = value
         } else if argument == "--activity" {
             value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
@@ -331,7 +331,7 @@ do_run :: proc(args: []string) -> int {
         }
         i += 1
     }
-    if options.package == "" {
+    if options.application_id == "" {
         if project_dir == "" {
             fmt.eprintln("usage: asstudio run <project-dir> [--package <id>]")
             return 2
@@ -341,7 +341,7 @@ do_run :: proc(args: []string) -> int {
             fmt.eprintf("%s\n", err)
             return 1
         }
-        options.package = package_id
+        options.application_id = package_id
         defer delete(package_id)
     }
     if err := launch_app(options); err != "" {
@@ -362,7 +362,7 @@ do_logcat :: proc(args: []string) -> int {
         if argument == "--package" {
             value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
-            options.package = value
+            options.application_id = value
         } else if argument == "--filter" {
             value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
@@ -400,16 +400,16 @@ do_logcat :: proc(args: []string) -> int {
         }
         i += 1
     }
-    if options.package == "" && project_dir != "" {
+    if options.application_id == "" && project_dir != "" {
         package_id, _, err, ok := project_defaults(project_dir)
         if !ok {
             fmt.eprintf("%s\n", err)
             return 1
         }
-        options.package = package_id
+        options.application_id = package_id
         defer delete(package_id)
     }
-    if options.package == "" && len(options.filters) == 0 {
+    if options.application_id == "" && len(options.filters) == 0 {
         fmt.eprintln("logcat needs a project directory, --package, or at least one --filter")
         return 2
     }
@@ -519,7 +519,7 @@ do_test :: proc(args: []string) -> int {
             fmt.eprintf("%s\n", err)
             return 1
         }
-        android_options.package = strings.clone(result.application_id)
+        android_options.application_id = strings.clone(result.application_id)
         android_options.apk_path = result.apk_path
         if clear_logs {
             if err := clear_logcat_buffer(android_options); err != "" {
@@ -553,8 +553,8 @@ do_test :: proc(args: []string) -> int {
             fmt.eprintf("%s\n", err)
             return 1
         }
-        if android_options.package == "" {
-            android_options.package = strings.clone(package_id)
+        if android_options.application_id == "" {
+            android_options.application_id = strings.clone(package_id)
         }
         if android_options.apk_path == "" {
             android_options.apk_path = strings.clone(apk_path)

@@ -9,7 +9,7 @@ import "core:strings"
 AndroidToolsOptions :: struct {
     adb:      string,
     serial:   string,
-    package:  string,
+    application_id: string,
     apk_path: string,
     activity: string,
     component: string,
@@ -42,7 +42,7 @@ install_apk :: proc(project_dir: string, options: AndroidToolsOptions) -> string
 }
 
 launch_app :: proc(options: AndroidToolsOptions) -> string {
-    if options.package == "" do return "run requires --package or a project directory containing model.json"
+    if options.application_id == "" do return "run requires --package or a project directory containing model.json"
     adb, tools_err := resolve_adb(options.adb)
     if tools_err != "" do return tools_err
 
@@ -56,11 +56,11 @@ launch_app :: proc(options: AndroidToolsOptions) -> string {
         if component == "" {
             activity := options.activity
             if strings.has_prefix(activity, ".") {
-                component = fmt.tprintf("%s/%s", options.package, activity)
+                component = fmt.tprintf("%s/%s", options.application_id, activity)
             } else if strings.contains(activity, "/") {
                 component = activity
             } else {
-                component = fmt.tprintf("%s/%s", options.package, activity)
+                component = fmt.tprintf("%s/%s", options.application_id, activity)
             }
         }
         append(&command, "shell")
@@ -72,13 +72,13 @@ launch_app :: proc(options: AndroidToolsOptions) -> string {
         append(&command, "shell")
         append(&command, "monkey")
         append(&command, "-p")
-        append(&command, options.package)
+        append(&command, options.application_id)
         append(&command, "-c")
         append(&command, "android.intent.category.LAUNCHER")
         append(&command, "1")
     }
 
-    fmt.printf("\n[adb] launching %s\n", options.package)
+    fmt.printf("\n[adb] launching %s\n", options.application_id)
     if run_external(command[:], "") != 0 do return "could not launch the app; verify that it is installed and has a launcher Activity"
     return ""
 }
@@ -122,9 +122,9 @@ logcat_app :: proc(options: AndroidToolsOptions) -> string {
     if len(options.filters) > 0 {
         append(&command, "-s")
         for filter in options.filters do append(&command, filter)
-    } else if options.package != "" {
+    } else if options.application_id != "" {
         append(&command, "-s")
-        append(&command, fmt.tprintf("%s:V", options.package))
+        append(&command, fmt.tprintf("%s:V", options.application_id))
         append(&command, "ASStudio:V")
         append(&command, "AndroidRuntime:E")
     }
