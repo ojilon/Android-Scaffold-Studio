@@ -3,6 +3,7 @@ package validator
 import "../parser"
 import "core:fmt"
 import "core:strings"
+import "core:unicode"
 
 RuleViolation :: struct {
     id:      string,
@@ -560,9 +561,17 @@ has_file_extension :: proc(path: string) -> bool {
 @(private)
 capitalize_first :: proc(value: string) -> string {
     if len(value) == 0 do return ""
-    result := strings.clone(value)
-    if result[0] >= 'a' && result[0] <= 'z' {
-        result[0] = result[0] - 'a' + 'A'
+    result: strings.Builder
+    strings.builder_init(&result)
+    defer strings.builder_destroy(&result)
+    first := true
+    for character in value {
+        if first {
+            strings.write_rune(&result, unicode.to_upper(character))
+            first = false
+        } else {
+            strings.write_rune(&result, character)
+        }
     }
-    return result
+    return strings.clone(strings.to_string(result))
 }

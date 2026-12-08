@@ -408,11 +408,13 @@ import android.widget.TextView;`
         fmt.sbprintf(&click_listeners, "        %s.setOnClickListener(v -> onRetry());\n", error_retry_field)
     }
 
-    state_api := ""
+    state_api: strings.Builder
+    strings.builder_init(&state_api)
+    defer strings.builder_destroy(&state_api)
     initial_state := ""
     if len(screen.states) > 0 {
         initial_state = screen.states[0]
-        state_api = fmt.tprintf(`
+        fmt.sbprintf(&state_api, `
     public void setState(String state) {
         switch (state) {
 %s            default:
@@ -440,7 +442,7 @@ import android.widget.TextView;`
     values["state.find.views"] = strings.to_string(state_find_views)
     values["click.listeners"] = strings.to_string(click_listeners)
     values["abstract.handlers"] = strings.to_string(abstract_handlers)
-    values["state.api"] = state_api
+    values["state.api"] = strings.to_string(state_api)
     values["state.initialization"] = ""
     if initial_state != "" do values["state.initialization"] = fmt.tprintf("        setState(\"%s\");\n", initial_state)
 
@@ -640,13 +642,13 @@ render_named_template :: proc(templates_dir, relative_path: string, values: map[
     if path_err != nil {
         return "", fmt.tprintf("could not construct template path for %s", relative_path)
     }
-    template, ok := load_template(full_path)
-    if !ok {
+    template, template_ok := load_template(full_path)
+    if !template_ok {
         return "", fmt.tprintf("template not found or unreadable: %s", full_path)
     }
     defer delete(template)
-    rendered, render_err, ok := render(template, values)
-    if !ok {
+    rendered, render_err, render_ok := render(template, values)
+    if !render_ok {
         return "", fmt.tprintf("template %s: %s", relative_path, render_err.message)
     }
     return rendered, ""
