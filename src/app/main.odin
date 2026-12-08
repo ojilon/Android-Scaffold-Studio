@@ -96,7 +96,7 @@ do_generate :: proc(args: []string) -> int {
     for i in 0..< len(args) {
         argument := args[i]
         if argument == "-o" || argument == "--out" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, ^i, argument)
             if err != "" do return cli_error(err)
             output_dir = value
         } else if argument == "--templates" {
@@ -358,28 +358,30 @@ do_logcat :: proc(args: []string) -> int {
     i := 0
     for i < len(args) {
         argument := args[i]
+        idx := i 
+        
         if argument == "--package" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             options.application_id = value
         } else if argument == "--filter" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             append(&options.filters, value)
         } else if argument == "--device" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             options.serial = value
         } else if argument == "--adb" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             options.adb = value
         } else if argument == "--adb-arg" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             append(&options.args, value)
         } else if argument == "--lines" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             number, ok := strconv.parse_int(value)
             if !ok || number < 1 do return cli_error("--lines must be a positive integer")
