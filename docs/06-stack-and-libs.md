@@ -1,57 +1,29 @@
-# Stack and Libraries
+# Stack, tools, and package boundaries
 
-## Language and Toolchain
+## Local toolchain
 
-- **C++23** is required. `core::Result` is `std::expected`, so the compiler must
-  ship `<expected>`: GCC 12+, Clang 16+, MSVC 19.33+.
-  - Verified here on **GCC 12.2.0** (`std::expected` present, builds and tests
-    clean).
-  - The owner's machine runs **GCC 15.2.0**, where `std::expected` and the other
-    C++23 features used here are available.
-  - If a machine's toolchain lacks `<expected>`, the documented fallback is
-    C++20 plus a small `Result<T, E>`; that branch is intentionally *not* in the
-    tree, so there is one behaviour to test.
-- **No `<format>`.** GCC 12 does not ship it, and the logger does not need it.
-  `std::ostringstream` + `std::strftime` keep the build portable and fast to
-  compile.
-- **Warnings:** see AGENTS.md. `-DASSTUDIO_WERROR=ON` for release/CI.
-  `-DASSTUDIO_SANITIZE=ON` enables ASan+UBSan on GCC/Clang (verified clean).
+- **Odin compiler** builds the CLI and Android shared libraries.
+- **Android SDK** supplies platforms/build-tools for Gradle or Odin packaging.
+- **Android NDK** is needed when an Odin shared library is built; Odin's Android target expects API level 29 or newer.
+- **JDK** supplies Java/Gradle tools and is used by Odin's Android bundler.
+- **Gradle** builds Java/XML and Java-led JNI APKs. The CLI can use a wrapper if the project provides one or a configured executable.
+- **adb** installs, launches, selects devices, and streams/dumps logcat.
+- **pnpm 12.26.0 / Vite / TypeScript 7.0.2** only build the browser preview scaffold. This toolchain does not call the Android CLI.
 
-## Build
+Tool paths can come from environment variables or the per-user `asstudio config` file. See `README.md` for keys and precedence.
 
-- **CMake** >= 3.25, **Ninja** when available (`CMakePresets.json` has
-  `default`, `release`, `asan`).
-- One static library per module, one `ctest` executable per test file.
+## Upstream Odin Android packages
 
-## Vendored Dependencies (`third_party/`, pinned)
+This project deliberately consumes the bindings in the Odin checkout rather than vendoring them:
 
-| Library | Version | Files | Used by |
-|---|---|---|---|
-| nlohmann/json | 3.11.3 | `json.hpp`, `json_fwd.hpp`, LICENSE.MIT | `parser` (loader), `codegen` (renderer) |
-| doctest | 2.4.11 | `doctest.h`, LICENSE.txt | `tests/` |
-| pugixml | 1.14 | `pugixml.{hpp,cpp}`, `pugiconfig.hpp`, LICENSE.md | Phase 4 XML importer - not compiled yet |
+- `core:sys/android`: NDK C APIs—JNI, NativeActivity/native app glue, input, looper, native windows, assets, logging, configuration, and other platform services.
+- `vendor:android/java`: generated Java API wrappers, Java references/arrays/exceptions, proxy support, and `OdinActivity` integration.
+- `vendor:android/aaudio`, `camera`, `binder`, `jnigraphics`, `media`, `neuralnetworks`, `openmaxal`, and others: domain-specific Android APIs. Import a package only when app behavior needs it; do not mirror it in Scaffold Studio.
 
-All headers are included as `SYSTEM` so their warnings never reach our build.
-`third_party/README.md` is the canonical version/license record.
+The code generator emits only the minimal glue needed by the selected runtime. API additions should be justified by a project feature and documented with the correct upstream package.
 
-Headers are heavy, so the tree limits their reach:
+## Build and adb boundaries
 
-- `<nlohmann/json.hpp>` appears in `parser/AppModelLoader.cpp` and
-  `codegen/Template.cpp` only; `codegen/Template.h` uses `json_fwd.hpp`.
-- `<doctest/doctest.h>` appears in test translation units only.
-- `pugixml` is not built; nothing includes it in Phase 1.
+The CLI uses argument-vector process execution, not shell command interpolation. Gradle and Odin output is inherited by the terminal; adb serial selection is a host-side `-s <serial>` option. Custom Gradle task/arguments, adb path/arguments, ABI choices, output path, builder, and variant are explicit options/config fields.
 
-## Explicitly Not Used
-
-- Go/Wails/TS, Rust, Python in the tool itself (Python is fine for throwaway
-  template prototyping, not for shipped code).
-- Qt, Boost, vcpkg, Android Studio, full Gradle/Android SDK.
-- Dear ImGui until Phase 3.
-- `inja` template engine (open decision, see docs/DECISIONS.md).
-- `std::regex`: libstdc++'s implementation is slow to compile and the validator's
-  character rules are a few range checks each.
-
-## Deliberately Deferred
-
-- tree-sitter + tree-sitter-java for the Java importer (Phase 4).
-- Gradle dependency resolution: we generate files; the user's Gradle builds them.
+The present generated release Gradle variant has no release keystore UI or credential store. The default Java/XML and JNI loop is debug; release signing must be configured by the project owner. `odin_bundle` currently supports a debug-signed APK loop only. Upstream `odin bundle android` fixes APK `minSdk` to 29, `versionCode`/`versionName` to `1`/`1.0`, and uses the newest installed platform as target SDK; the project validator blocks mismatched minSdk/custom version settings, but the bundler cannot honor exact target/compile SDK fields. Select the Gradle builder when those model fields must be exact.

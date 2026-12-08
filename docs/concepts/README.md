@@ -1,13 +1,15 @@
-# Concepts Documentation
+# Concept images
 
-The concept images in `docs/concepts/` provide inspiration for the UI phase. However, the model and validator come first in Phase 1.
+The images in this folder are early visual inspiration, not screenshots or a specification of the current application. They illustrate possible future IDE directions (screen tree, device-shaped preview, code view, and template browsing).
 
-## Key Differences from Concepts
-- **Concepts show:** Kotlin file names and Fragments, and a ConstraintLayout-style constraint editor.
-- **v1 Implementation:** Java + XML, Activities only, LinearLayout-style `column`/`row` containers. Constraint layout is a later phase.
-- **Template Count:** The "24 templates" count in concepts is fictional. Real template count starts at a handful.
+## Current implementation boundary
 
-## Image Reference
-- `android-scaffold-studio-main-window.png`: main window (screens-and-states tree, phone-shaped canvas, properties and constraints panel, live device log whose crashes link back to the widget that caused them)
-- `android-scaffold-studio-code-split.png`: split Design/Code view (selected widget highlights its XML lines)
-- `android-scaffold-studio-template-library.png`: Template library (sidebar navigation, screen states, button styles, JNI bridge)
+The shipped browser scaffold is in `web/`: a small model editor/import-export flow with an approximate HTML/CSS layout and state preview. It has no drag-and-drop design surface, XML/code split, live Android logs, device renderer, template library, or CLI/build backend. The Android project workflow remains the Odin CLI described in the root `README.md`.
+
+The three mockups are retained as design references only:
+
+- `android-scaffold-studio-main-window.png`
+- `android-scaffold-studio-code-split.png`
+- `android-scaffold-studio-template-library.png`
+
+Future UI work must be tracked in `docs/07-ui-plan.md` and `docs/08-roadmap.md` rather than inferred from these images.

@@ -1,56 +1,46 @@
-# AGENTS.md – Android Scaffold Studio (Odin rewrite)
+# Repository guide for agents and contributors
 
-Read this before touching the code.
+Android Scaffold Studio is an Odin CLI and Android scaffolding project. Read `README.md`, `docs/STATUS.md`, and the relevant model/codegen docs before making broad changes.
 
-## Language & build
+## Current contract
 
-- **Language:** Odin (dev-2026-11 or compatible).
-- **Collections:** `-collection:src=src` so packages live under `src/`.
-- **CLI binary:** `odin build src/app -out:build/asstudio -collection:src=src`
-- **Tests:** `odin test tests -collection:src=src`
+- The CLI and JSON/JSON5 app model are the product contract. Do not make the browser preview the source of truth.
+- Supported approaches are `java_xml`, `java_xml_odin_jni`, and `odin_native_activity`.
+- Reusable templates/generated structure must remain separate from user-authored Java/Odin logic. Existing user-owned files must survive regeneration.
+- Validate the model before code generation/building. Fail clearly when toolchains or sources are missing.
+- Use the current Odin GitHub repository as the Android-binding reference. Document and reuse `core/sys/android` and `vendor/android`; do not copy their implementation into this repository.
+- Prefer a complete, honest starting workflow over partially implementing every future IDE/importer ambition.
 
-## Style
+## Build and checks
 
-- Prefer clear, boring code. Small procedures. Comments explain *why*.
-- Data is `struct`s; behaviour is free procedures in the package.
-- Errors across package boundaries use the `core.Result` pattern or explicit
-  `(value, error, ok)` triples. The CLI is the only place that calls `os.exit`.
-- No hidden global mutable state except the logger level and the native
-  `g_app_home` (which is set once from Java).
-
-## Layering (same as the original C++ design)
-
-```
-core  ←  parser  ←  validator  ←  codegen  ←  scaffolder  ←  app
+```sh
+odin build src/app -out:build/asstudio -collection:src=src
+odin test tests/odin -collection:src=src
+cd web && pnpm install --frozen-lockfile && pnpm check:version && pnpm build
 ```
 
-Nothing in the lower layers may import the higher ones. Designer / UI packages
-(when they appear) only edit the model and re-run validate/generate.
+The Odin and Android commands require external toolchains. Never report compiler, APK, emulator, or device success unless the command actually ran. The browser scaffold uses pnpm 12.26.0 and TypeScript 7.0.2; it is separate from the Android build.
 
-## Templates
+## Source structure
 
-- Live under `templates/` (`xml/`, `java/`, `android/`, `gradle/`, `odin/`, `jni/`).
-- Renderer supports only `{{dotted.path}}`. Loops and conditional fragments are
-  built in Odin and passed in as pre-rendered strings.
-- Generated files carry the marker `asstudio:generated v1 DO NOT EDIT`.
-- User-owned files never get the marker and are never overwritten.
+- `src/parser`: versioned model and JSON5 loader.
+- `src/validator`: Android/model rules with stable IDs.
+- `src/codegen`: template rendering and generated project files.
+- `src/core/config.odin`: external tool paths and user config; `src/core/version.odin`: Studio SemVer.
+- `src/app`: CLI, disk generation, Gradle/Odin build, adb install/run/logcat.
+- `templates`: reusable generated structure, not handwritten app behavior.
+- `web`: browser-only editor/preview scaffold, no build backend.
+- `docs`: model, Odin binding reference, workflow, status, and deferred roadmap.
 
-## Crash → rule
+The `src/app` package currently coordinates project writing and external commands. Keep lower-level packages independent of the CLI and browser UI.
 
-Every crash found on a real phone becomes a new validator rule with a stable
-id, documented in `docs/03-validator-rules.md` (still to be ported) and logged
-in `docs/CRASH_LOG.md`. The model is fixed; the generated file is not hand-
-edited.
+## Generated versus user-owned files
 
-## WayDirect heritage
+- Generated files are regenerated. Keep template placeholders explicit and ensure every generated path is registered.
+- User-owned starter files are created only when absent and are never overwritten by generation.
+- Do not remove a user-owned Java/Odin file as part of cleanup. When changing generated path behavior, test regeneration with an edited user-owned file and stale-generated-file cleanup.
+- Model asset sources are project data. Their paths are relative to the model file and must not permit path traversal.
 
-See `docs/WAYDIRECT_PATTERNS.md`. The file-backed JNI pattern, screen-state
-discipline, and generated/user-owned Java split are first-class citizens of
-this branch.
+## Android reference
 
-## Plan location
-
-- Vision & architecture live under `docs/`.
-- Current status: `docs/STATUS.md`.
-- Decisions that affect the rewrite: record them in `docs/DECISIONS.md` as
-  they are made.
+Read `docs/odin-android-reference.md` before changing JNI, NativeActivity, asset, window, logcat, or Odin bundling behavior. Upstream docs/source are canonical; this project docs must state which API belongs in `core:sys/android`, `vendor:android/java`, or another `vendor:android/*` package.

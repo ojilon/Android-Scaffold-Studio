@@ -1,37 +1,18 @@
+// asstudio:generated v2 DO NOT EDIT
 plugins {
     id 'com.android.application'
 }
 
 android {
-    namespace '{{package}}'
-    compileSdk 34
+    namespace '{{app.package}}'
+    compileSdk {{app.compileSdk}}
 
     defaultConfig {
-        applicationId '{{package}}'
-        minSdk {{min_sdk}}
-        targetSdk 34
-        versionCode 1
-        versionName "1.0"
-
-        // Odin native engine – start with arm64 only (WayDirect pattern)
-        ndk {
-            abiFilters 'arm64-v8a'
-        }
-
-        externalNativeBuild {
-            // Placeholder: point at a CMake/ndk-build that links the Odin .so
-            // cmake { path "src/main/cpp/CMakeLists.txt" }
-        }
-    }
-
-    buildTypes {
-        release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-        }
-        debug {
-            jniDebuggable true
-        }
+        applicationId '{{app.package}}'
+        minSdk {{app.minSdk}}
+        targetSdk {{app.targetSdk}}
+        versionCode {{app.versionCode}}
+        versionName '{{app.versionName.groovy}}'
     }
 
     compileOptions {
@@ -41,18 +22,14 @@ android {
 
     sourceSets {
         main {
-            // asstudio emits flat java/ and res/ under the generate root;
-            // map them into a normal Android app layout when scaffolding a project.
+            assets.srcDirs = ['src/main/assets', '../assets']
+            res.srcDirs = ['src/main/res', '../resources/res']
             java.srcDirs = ['src/main/java']
-            res.srcDirs = ['src/main/res']
-            manifest.srcFile 'src/main/AndroidManifest.xml'
-            jniLibs.srcDirs = ['src/main/jniLibs']
+            jniLibs.srcDirs = ['src/main/lib']
         }
     }
 }
 
 dependencies {
-    implementation 'androidx.appcompat:appcompat:1.6.1'
-    implementation 'com.google.android.material:material:1.11.0'
-    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    // Platform widgets only by default. Add androidx / Material dependencies here when needed.
 }

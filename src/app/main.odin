@@ -1,223 +1,685 @@
 package main
 
+import "../core"
+import "../parser"
+import "../validator"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:strconv"
 import "core:strings"
 
-import "../parser"
-import "../validator"
-import "../codegen"
-import "../core"
-
-// Minimal CLI - Phase 1 parity with the C++ tool.
-//
-//   asstudio validate <model.json>
-//   asstudio generate <model.json> -o <outdir>
-//   asstudio --help
-
 main :: proc() {
-    //receive the erguments
-    args := os.args
-    if len(args) < 2 {
+    if len(os.args) < 2 {
         print_help()
-        os.exit(1)
+        os.exit(2)
     }
+    os.exit(run_cli(os.args[1:]))
+}
 
-    cmd := args[1]
-    switch cmd {
-    case "validate":
-        if len(args) < 3 {
-            fmt.eprintln("usage: asstudio validate <model.json>")
-            os.exit(1)
-        }
-        os.exit(do_validate(args[2]))
-
-    case "generate":
-        //if the command was: asstudio generate <model.json> -o <outdir>
-
-        model_path, out_dir := "", ""
-
-        i := 2
-        //start the search right from index 2, automatic indexing within the args range
-        for i in 0..< len(args) {
-
-            //on hitting the -o, the next is expected to be the output directory
-            if args[i] == "-o" {
-                out_dir = args[i+1]
-                i += 2 //skip to the index of the output directory
-                continue
-            }
-            if model_path == "" {
-                model_path = args[i]
-            }
-            i += 1
-        }
-
-        //verify the output directory and the model path
-        if model_path == "" || out_dir == "" {
-            fmt.eprintln("usage: asstudio generate <model.json> -o <outdir>")
-            os.exit(1)
-        }
-        do_generate(model_path, out_dir)
-
-    case "config":
-        os.exit(do_config(arg[2:1]))
-
+run_cli :: proc(args: []string) -> int {
+    if len(args) == 0 do return 2
+    command := args[0]
+    rest := args[1:]
+    switch command {
+    case "validate": return do_validate(rest)
+    case "generate": return do_generate(rest)
+    case "build": return do_build(rest)
+    case "install": return do_install(rest)
+    case "run": return do_run(rest)
+    case "logcat": return do_logcat(rest)
+    case "test": return do_test(rest)
+    case "config": return do_config(rest)
     case "--help", "-h", "help":
         print_help()
+        return 0
+    case "--version", "version":
+        fmt.printf("Android Scaffold Studio %s (experimental)\n", core.ASSTUDIO_VERSION)
+        return 0
     case:
-        fmt.eprintf("unknown command: %s\n", cmd)
+        fmt.eprintf("unknown command: %s\n", command)
         print_help()
-        os.exit(1)
+        return 2
     }
 }
 
 print_help :: proc() {
-    fmt.println("Android Scaffold Studio (Odin) - pure path CLI")
+    fmt.println("Android Scaffold Studio — Odin / Android scaffolding CLI")
     fmt.println()
     fmt.println("Usage:")
-    fmt.println("  asstudio validate <model.json>")
-    fmt.println("  asstudio generate <model.json> -o <outdir>")
-    fmt.println("  asstudio config show")
-    fmt.println("  asstudio config set <key> <path>")
-    fmt.println("  asstudio --help")
+    fmt.println("  asstudio validate <model.json|project-dir>")
+    fmt.println("  asstudio generate <model.json> -o <project-dir> [--templates <dir>] [--builder gradle|odin_bundle]")
+    fmt.println("  asstudio build <project-dir> [--builder ...] [--variant debug|release] [--apk <path>] [Gradle options]")
+    fmt.println("  asstudio install <project-dir> [--apk <path>] [--device <serial>]")
+    fmt.println("  asstudio run <project-dir> [--activity <class>|--component <pkg/class>] [--device <serial>]")
+    fmt.println("  asstudio logcat [project-dir] [--package <id>] [--filter <tag:level>] [--dump|--lines <n>]")
+    fmt.println("  asstudio test <project-dir> [--no-build] [--no-install] [--no-launch] [--no-logcat]")
+    fmt.println("  asstudio config show | set <key> <path>")
+    fmt.println("  asstudio --help | --version")
     fmt.println()
-    fmt.println("Config keys: sdk | ndk | build_tools | platform | java_home | odin | adb")
-    fmt.println("Config file: ~/.config/asstudio/config.json")
+    fmt.println("Build options: --gradle-task <task> --gradle-arg <arg> --offline --stacktrace --refresh-dependencies")
+    fmt.println("ADB options:   --adb <path> --adb-arg <arg> --device <serial> --filter <tag:priority>")
+    fmt.println("Config keys: sdk | ndk | build_tools | platform | java_home | odin | gradle | adb | templates")
+    fmt.printf("Config file: %s\n", core.config_path())
 }
 
-//check whether the rules are followed, flags any violations
-do_validate :: proc(path: string) -> int {
-    model, err, ok := parser.load_from_file(path)
-    if !ok {
-        fmt.eprintf("parse error at %s: %s\n", err.path, err.message)
-        return 1 //no defers triggered
+do_validate :: proc(args: []string) -> int {
+    if len(args) != 1 {
+        fmt.eprintln("usage: asstudio validate <model.json|project-dir>")
+        return 2
+    }
+    model_path := args[0]
+    if os.is_dir(model_path) do model_path = join_project_path({model_path, "model.json"})
+    model, load_err, loaded := parser.load_from_file(model_path)
+    if !loaded {
+        fmt.eprintf("parse error at %s: %s\n", load_err.path, load_err.message)
+        return 1
     }
     defer parser.destroy_model(&model)
 
     violations := validator.validate(model)
-    defer delete(violations)
-
     if len(violations) == 0 {
-        fmt.printf("valid (%d screen(s))\n", len(model.screens))
-        return 0 //trigger both defers
+        fmt.printf("valid (%d screen(s), %d asset(s))\n", len(model.screens), len(model.app.assets))
+        destroy_rule_violations(violations)
+        return 0
     }
-
-    for v in violations {
-        fmt.eprintf("[%s] %s: %s\n", v.id, v.path, v.message)
-    }
-
-    return 1 //triggers both defers
+    report_violations(violations[:])
+    destroy_rule_violations(violations)
+    return 1
 }
 
-do_generate :: proc(model_path, out_dir: string) {
-    model, err, ok := parser.load_from_file(model_path)
+do_generate :: proc(args: []string) -> int {
+    model_path := ""
+    output_dir := ""
+    options: GenerateOptions
+
+    i := 0
+    for i < len(args) {
+        argument := args[i]
+        if argument == "-o" || argument == "--out" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            output_dir = value
+        } else if argument == "--templates" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.templates_dir = value
+        } else if argument == "--builder" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.builder = value
+        } else if argument == "--variant" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.variant = value
+        } else if argument == "--gradle-plugin-version" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.gradle_plugin_version = value
+        } else if strings.has_prefix(argument, "-") {
+            return cli_error(fmt.tprintf("unknown generate option %s", argument))
+        } else if model_path == "" {
+            model_path = argument
+        } else {
+            return cli_error(fmt.tprintf("unexpected argument %s", argument))
+        }
+        i += 1
+    }
+
+    if model_path == "" || output_dir == "" {
+        fmt.eprintln("usage: asstudio generate <model.json> -o <project-dir> [--templates <dir>]")
+        return 2
+    }
+    if err, ok := generate_project(model_path, output_dir, options); !ok {
+        fmt.eprintf("%s\n", err)
+        return 1
+    }
+    return 0
+}
+
+do_build :: proc(args: []string) -> int {
+    project_dir := ""
+    build_options: BuildOptions
+    android_options: AndroidToolsOptions
+    install_after := false
+    launch_after := false
+    defer destroy_build_options(&build_options)
+    defer destroy_android_options(&android_options)
+
+    i := 0
+    for i < len(args) {
+        argument := args[i]
+        if argument == "--templates" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.templates_dir = value
+        } else if argument == "--builder" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.builder = value
+        } else if argument == "--variant" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.variant = value
+        } else if argument == "--apk" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.apk_output = value
+            android_options.apk_path = value
+        } else if argument == "--gradle-task" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.gradle_task = value
+        } else if argument == "--gradle-arg" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&build_options.gradle_args, value)
+        } else if argument == "--adb" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            android_options.adb = value
+        } else if argument == "--device" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            android_options.serial = value
+        } else if argument == "--adb-arg" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&android_options.args, value)
+        } else if argument == "--offline" {
+            build_options.offline = true
+        } else if argument == "--stacktrace" {
+            build_options.stacktrace = true
+        } else if argument == "--refresh-dependencies" {
+            build_options.refresh = true
+        } else if argument == "--install" {
+            install_after = true
+        } else if argument == "--launch" {
+            install_after = true
+            launch_after = true
+        } else if strings.has_prefix(argument, "-") {
+            return cli_error(fmt.tprintf("unknown build option %s", argument))
+        } else if project_dir == "" {
+            project_dir = argument
+        } else {
+            return cli_error(fmt.tprintf("unexpected argument %s", argument))
+        }
+        i += 1
+    }
+    if project_dir == "" {
+        fmt.eprintln("usage: asstudio build <project-dir> [--builder ...] [--variant ...] [--apk <path>]")
+        return 2
+    }
+
+    result, err, ok := build_project(project_dir, build_options)
     if !ok {
-        fmt.eprintf("parse error at %s: %s\n", err.path, err.message)
-        os.exit(1)
+        fmt.eprintf("%s\n", err)
+        return 1
     }
-    defer parser.destroy_model(&model)
+    defer delete(result.apk_path)
+    defer delete(result.application_id)
 
-    //check for any violations of the known rules
-    violations := validator.validate(model)
-    defer delete(violations)
-    if len(violations) > 0 {
-        for v in violations {
-            fmt.eprintf("[%s] %s: %s\n", v.id, v.path, v.message)
+    if install_after {
+        android_options.application_id = result.application_id
+        android_options.apk_path = result.apk_path
+        if error := install_apk(project_dir, android_options); error != "" {
+            fmt.eprintf("%s\n", error)
+            return 1
         }
-        fmt.eprintln("refusing to generate: model is invalid")
-        os.exit(1)
     }
-
-    // Templates dir: look relative to the binary / cwd
-    templates_dir := "templates"
-
-    files, gen_err := codegen.generate_all(model, templates_dir)
-    if gen_err != "" {
-        fmt.eprintf("codegen error: %s\n", gen_err)
-        os.exit(1)
-    }
-    defer {
-        for f in files do delete(f.content)
-        delete(files)
-    }
-
-    // Ensure output root exists
-    if !os.exists(out_dir) {
-        os.make_directory_all(out_dir)
-    }
-
-    written := 0
-    skipped := 0
-    for f in files {
-
-        //an allocator error returned is ingored here, handle it later
-        full, _ := filepath.join({out_dir, f.path})
-        defer delete(full)
-
-        dir := filepath.dir(full)
-        defer delete(dir)
-        if !os.exists(dir) {
-            os.make_directory_all(dir)
+    if launch_after {
+        android_options.application_id = result.application_id
+        if error := launch_app(android_options); error != "" {
+            fmt.eprintf("%s\n", error)
+            return 1
         }
+    }
+    return 0
+}
 
-        if f.user_owned && os.exists(full) {
-            fmt.printf("skip (user-owned exists): %s\n", f.path)
-            skipped += 1
-            continue
+do_install :: proc(args: []string) -> int {
+    project_dir := ""
+    options: AndroidToolsOptions
+    defer destroy_android_options(&options)
+    i := 0
+    for i < len(args) {
+        argument := args[i]
+        if argument == "--apk" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.apk_path = value
+        } else if argument == "--device" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.serial = value
+        } else if argument == "--adb" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.adb = value
+        } else if argument == "--adb-arg" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&options.args, value)
+        } else if strings.has_prefix(argument, "-") {
+            return cli_error(fmt.tprintf("unknown install option %s", argument))
+        } else if project_dir == "" {
+            project_dir = argument
+        } else {
+            return cli_error(fmt.tprintf("unexpected argument %s", argument))
         }
+        i += 1
+    }
+    if project_dir == "" {
+        fmt.eprintln("usage: asstudio install <project-dir> [--apk <path>] [--device <serial>]")
+        return 2
+    }
+    if options.apk_path == "" {
+        package_id, apk_path, err, ok := project_defaults(project_dir)
+        if !ok {
+            fmt.eprintf("%s\n", err)
+            return 1
+        }
+        options.application_id = package_id
+        options.apk_path = apk_path
+        defer delete(package_id)
+        defer delete(apk_path)
+    }
+    if err := install_apk(project_dir, options); err != "" {
+        fmt.eprintf("%s\n", err)
+        return 1
+    }
+    return 0
+}
 
-        if os.write_entire_file(full, transmute([]byte)f.content) != nil {
-            fmt.eprintf("failed to write %s\n", full)
-            os.exit(1)
+do_run :: proc(args: []string) -> int {
+    project_dir := ""
+    options: AndroidToolsOptions
+    defer destroy_android_options(&options)
+    i := 0
+    for i < len(args) {
+        argument := args[i]
+        if argument == "--package" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.application_id = value
+        } else if argument == "--activity" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.activity = value
+        } else if argument == "--component" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.component = value
+        } else if argument == "--device" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.serial = value
+        } else if argument == "--adb" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.adb = value
+        } else if argument == "--adb-arg" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&options.args, value)
+        } else if strings.has_prefix(argument, "-") {
+            return cli_error(fmt.tprintf("unknown run option %s", argument))
+        } else if project_dir == "" {
+            project_dir = argument
+        } else {
+            return cli_error(fmt.tprintf("unexpected argument %s", argument))
         }
-        fmt.printf("wrote %s\n", f.path)
-        written += 1
+        i += 1
+    }
+    if options.application_id == "" {
+        if project_dir == "" {
+            fmt.eprintln("usage: asstudio run <project-dir> [--package <id>]")
+            return 2
+        }
+        package_id, _, err, ok := project_defaults(project_dir)
+        if !ok {
+            fmt.eprintf("%s\n", err)
+            return 1
+        }
+        options.application_id = package_id
+        defer delete(package_id)
+    }
+    if err := launch_app(options); err != "" {
+        fmt.eprintf("%s\n", err)
+        return 1
+    }
+    return 0
+}
+
+do_logcat :: proc(args: []string) -> int {
+    project_dir := ""
+    options: AndroidToolsOptions
+    options.follow = true
+    defer destroy_android_options(&options)
+    i := 0
+    for i < len(args) {
+        argument := args[i]
+        if argument == "--package" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.application_id = value
+        } else if argument == "--filter" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&options.filters, value)
+        } else if argument == "--device" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.serial = value
+        } else if argument == "--adb" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            options.adb = value
+        } else if argument == "--adb-arg" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&options.args, value)
+        } else if argument == "--lines" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            number, ok := strconv.parse_int(value)
+            if !ok || number < 1 do return cli_error("--lines must be a positive integer")
+            options.lines = number
+        } else if argument == "--clear" {
+            options.clear = true
+        } else if argument == "--dump" {
+            options.follow = false
+        } else if argument == "--follow" {
+            options.follow = true
+        } else if strings.has_prefix(argument, "-") {
+            return cli_error(fmt.tprintf("unknown logcat option %s", argument))
+        } else if project_dir == "" {
+            project_dir = argument
+        } else {
+            return cli_error(fmt.tprintf("unexpected argument %s", argument))
+        }
+        i += 1
+    }
+    if options.application_id == "" && project_dir != "" {
+        package_id, _, err, ok := project_defaults(project_dir)
+        if !ok {
+            fmt.eprintf("%s\n", err)
+            return 1
+        }
+        options.application_id = package_id
+        defer delete(package_id)
+    }
+    if options.application_id == "" && len(options.filters) == 0 {
+        fmt.eprintln("logcat needs a project directory, --package, or at least one --filter")
+        return 2
+    }
+    if err := logcat_app(options); err != "" {
+        fmt.eprintf("%s\n", err)
+        return 1
+    }
+    return 0
+}
+
+do_test :: proc(args: []string) -> int {
+    project_dir := ""
+    build_options: BuildOptions
+    android_options: AndroidToolsOptions
+    android_options.follow = true
+    build_first := true
+    install_first := true
+    launch_after := true
+    log_after := true
+    clear_logs := false
+    defer destroy_build_options(&build_options)
+    defer destroy_android_options(&android_options)
+
+    i := 0
+    for i < len(args) {
+        argument := args[i]
+        if argument == "--no-build" {
+            build_first = false
+        } else if argument == "--no-install" {
+            install_first = false
+        } else if argument == "--no-launch" {
+            launch_after = false
+        } else if argument == "--no-logcat" {
+            log_after = false
+        } else if argument == "--clear-logcat" {
+            clear_logs = true
+        } else if argument == "--templates" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.templates_dir = value
+        } else if argument == "--builder" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.builder = value
+        } else if argument == "--variant" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.variant = value
+        } else if argument == "--apk" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.apk_output = value
+            android_options.apk_path = value
+        } else if argument == "--gradle-task" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            build_options.gradle_task = value
+        } else if argument == "--gradle-arg" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&build_options.gradle_args, value)
+        } else if argument == "--device" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            android_options.serial = value
+        } else if argument == "--adb" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            android_options.adb = value
+        } else if argument == "--adb-arg" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&android_options.args, value)
+        } else if argument == "--filter" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            append(&android_options.filters, value)
+        } else if argument == "--lines" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return cli_error(err)
+            number, ok := strconv.parse_int(value)
+            if !ok || number < 1 do return cli_error("--lines must be a positive integer")
+            android_options.lines = number
+        } else if argument == "--offline" {
+            build_options.offline = true
+        } else if argument == "--stacktrace" {
+            build_options.stacktrace = true
+        } else if argument == "--refresh-dependencies" {
+            build_options.refresh = true
+        } else if strings.has_prefix(argument, "-") {
+            return cli_error(fmt.tprintf("unknown test option %s", argument))
+        } else if project_dir == "" {
+            project_dir = argument
+        } else {
+            return cli_error(fmt.tprintf("unexpected argument %s", argument))
+        }
+        i += 1
+    }
+    if project_dir == "" {
+        fmt.eprintln("usage: asstudio test <project-dir> [--no-build] [--no-install] [--no-launch] [--no-logcat]")
+        return 2
     }
 
-    fmt.printf("done: %d written, %d skipped\n", written, skipped)
+    if build_first {
+        result, err, ok := build_project(project_dir, build_options)
+        if !ok {
+            fmt.eprintf("%s\n", err)
+            return 1
+        }
+        android_options.application_id = strings.clone(result.application_id)
+        android_options.apk_path = result.apk_path
+        if clear_logs {
+            if err := clear_logcat_buffer(android_options); err != "" {
+                delete(result.apk_path)
+                delete(result.application_id)
+                fmt.eprintf("%s\n", err)
+                return 1
+            }
+        }
+        if install_first {
+            if err := install_apk(project_dir, android_options); err != "" {
+                delete(result.apk_path)
+                delete(result.application_id)
+                fmt.eprintf("%s\n", err)
+                return 1
+            }
+        }
+        if launch_after {
+            if err := launch_app(android_options); err != "" {
+                delete(result.apk_path)
+                delete(result.application_id)
+                fmt.eprintf("%s\n", err)
+                return 1
+            }
+        }
+        delete(result.apk_path)
+        delete(result.application_id)
+    } else {
+        package_id, apk_path, err, ok := project_defaults(project_dir)
+        if !ok {
+            fmt.eprintf("%s\n", err)
+            return 1
+        }
+        if android_options.application_id == "" {
+            android_options.application_id = strings.clone(package_id)
+        }
+        if android_options.apk_path == "" {
+            android_options.apk_path = strings.clone(apk_path)
+        }
+        delete(package_id)
+        delete(apk_path)
+        if clear_logs {
+            if err := clear_logcat_buffer(android_options); err != "" {
+                fmt.eprintf("%s\n", err)
+                return 1
+            }
+        }
+        if install_first {
+            if err := install_apk(project_dir, android_options); err != "" {
+                fmt.eprintf("%s\n", err)
+                return 1
+            }
+        }
+        if launch_after {
+            if err := launch_app(android_options); err != "" {
+                fmt.eprintf("%s\n", err)
+                return 1
+            }
+        }
+    }
+
+    if log_after {
+        android_options.clear = false
+        if err := logcat_app(android_options); err != "" {
+            fmt.eprintf("%s\n", err)
+            return 1
+        }
+    }
+    return 0
+}
+
+clear_logcat_buffer :: proc(options: AndroidToolsOptions) -> string {
+    adb, err := resolve_adb(options.adb)
+    if err != "" do return err
+    command: [dynamic]string
+    defer delete(command)
+    append(&command, adb)
+    if options.serial != "" do append(&command, "-s", options.serial)
+    for argument in options.args do append(&command, argument)
+    append(&command, "logcat", "-c")
+    fmt.println("[adb] clearing logcat buffer before launch")
+    if run_external(command[:], "") != 0 do return "adb logcat -c failed"
+    return ""
 }
 
 do_config :: proc(args: []string) -> int {
     if len(args) == 0 {
-        fmt.eprintln("usage: asstudio config show")
-        fmt.eprintln("       asstudio config set <key> <path>")
-        return 1
+        fmt.eprintln("usage: asstudio config show | set <key> <path>")
+        return 2
     }
-
-    sub := args[0]
-    switch sub {
+    switch args[0] {
     case "show":
-        file_paths, path, ok := core.load_config()
-        if !ok {
-            fmt.eprintln("failed to parse config file")
+        if len(args) != 1 do return cli_error("config show takes no arguments")
+        tools, config_err := core.resolve_tools()
+        if config_err != "" {
+            fmt.eprintf("%s\n", config_err)
             return 1
         }
-        // Show resolved view (env + file + discovery)
-        resolved, _ := core.resolve_tools()
-        core.print_tools(resolved, path)
-        // Also show what is only in the file if different — optional, keep simple
-        _ = file_paths
+        core.print_tools(tools, core.config_path())
         return 0
-
     case "set":
-        if len(args) < 3 {
+        if len(args) != 3 {
             fmt.eprintln("usage: asstudio config set <key> <path>")
-            return 1
+            return 2
         }
-        key := args[1]
-        value := args[2]
-        if err := core.config_set(key, value); err != "" {
+        if err := core.config_set(args[1], args[2]); err != "" {
             fmt.eprintf("%s\n", err)
             return 1
         }
-        fmt.printf("set %s = %s\n", key, value)
+        fmt.printf("set %s = %s\n", args[1], args[2])
         return 0
-
     case:
-        fmt.eprintf("unknown config subcommand: %s\n", sub)
+        fmt.eprintf("unknown config subcommand: %s\n", args[0])
         fmt.eprintln("usage: asstudio config show | set <key> <path>")
-        return 1
+        return 2
     }
+}
+
+project_defaults :: proc(project_dir: string) -> (string, string, string, bool) {
+    project_abs, abs_err := filepath.abs(project_dir, context.temp_allocator)
+    if abs_err != nil do return "", "", fmt.tprintf("invalid project directory %s: %v", project_dir, abs_err), false
+    model_path := join_project_path({project_abs, "model.json"})
+    model, load_err, loaded := parser.load_from_file(model_path)
+    if !loaded do return "", "", fmt.tprintf("model parse error at %s: %s", load_err.path, load_err.message), false
+    defer parser.destroy_model(&model)
+    config, config_err, config_ok := load_project_config(project_abs, model)
+    if !config_ok do return "", "", config_err, false
+    defer destroy_project_config(&config)
+    if err := validate_project_config(model, config); err != "" do return "", "", err, false
+    apk := join_project_path({project_abs, "dist", config.apk_name})
+    return strings.clone(model.app.pckg), strings.clone(apk), "", true
+}
+
+next_option_value :: proc(args: []string, index: ^int, option: string) -> (string, string) {
+    if index^ + 1 >= len(args) do return "", fmt.tprintf("%s requires a value", option)
+    index^ += 1
+    return args[index^], ""
+}
+
+cli_error :: proc(message: string) -> int {
+    fmt.eprintf("%s\n", message)
+    return 2
+}
+
+destroy_rule_violations :: proc(violations: [dynamic]validator.RuleViolation) {
+    for violation in violations {
+        delete(violation.id)
+        delete(violation.path)
+        delete(violation.message)
+    }
+    delete(violations)
+}
+
+destroy_build_options :: proc(options: ^BuildOptions) {
+    // Option values borrow from os.args; only the dynamic array backing store is owned here.
+    delete(options.gradle_args)
+}
+
+destroy_android_options :: proc(options: ^AndroidToolsOptions) {
+    // Filters and passthrough flags also borrow from os.args.
+    delete(options.filters)
+    delete(options.args)
 }

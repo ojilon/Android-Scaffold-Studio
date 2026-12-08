@@ -4,126 +4,137 @@ import "../parser"
 import "core:fmt"
 import "core:strings"
 
-// Emits a minimal Gradle Android app shell under gradle-project/.
-// Kept in a subfolder so Phase-1 golden files at the generate root stay stable.
+DEFAULT_ANDROID_GRADLE_PLUGIN_VERSION :: "9.3.2"
 
-append_gradle_project :: proc(files: ^[dynamic]GeneratedFile, model: parser.AppModel) {
-    pkg := model.app.pckg
-    name := model.app.name
-    if name == "" do name = "App"
-    min_sdk := model.app.min_sdk
-    if min_sdk < 21 do min_sdk = 21
-    min_s := fmt.tprintf("%d", min_sdk)
+append_gradle_project :: proc(files: ^[dynamic]GeneratedFile, model: parser.AppModel, templates_dir: string, options: GenerationOptions) -> string {
+    settings_values := make(map[string]string)
+    defer delete(settings_values)
+    settings_values["app.name.groovy"] = groovy_escape(model.app.name)
+    settings, settings_err := render_named_template(templates_dir, "gradle/settings.gradle.in", settings_values)
+    if settings_err != "" do return settings_err
+    add_file(files, "settings.gradle", settings, false)
+    delete(settings)
 
-    settings := strings.concatenate({
-        "pluginManagement {\n",
-        "    repositories {\n",
-        "        google()\n",
-        "        mavenCentral()\n",
-        "        gradlePluginPortal()\n",
-        "    }\n",
-        "}\n",
-        "dependencyResolutionManagement {\n",
-        "    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n",
-        "    repositories {\n",
-        "        google()\n",
-        "        mavenCentral()\n",
-        "    }\n",
-        "}\n\n",
-        "rootProject.name = \"", name, "\"\n",
-        "include \":app\"\n",
-    })
-    append(files, GeneratedFile{
-        path    = "gradle-project/settings.gradle",
-        content = settings,
-    })
+    root_values := make(map[string]string)
+    defer delete(root_values)
+    root_values["gradle.plugin.version"] = DEFAULT_ANDROID_GRADLE_PLUGIN_VERSION
+    if options.gradle_plugin_version != "" do root_values["gradle.plugin.version"] = groovy_escape(options.gradle_plugin_version)
+    root_build, root_err := render_named_template(templates_dir, "gradle/build.gradle.in", root_values)
+    if root_err != "" do return root_err
+    add_file(files, "build.gradle", root_build, false)
+    delete(root_build)
 
-    root_build := strings.concatenate({
-        "// asstudio:generated - root build.gradle\n",
-        "plugins {\n",
-        "    id 'com.android.application' version '8.2.2' apply false\n",
-        "}\n",
-    })
-    append(files, GeneratedFile{
-        path    = "gradle-project/build.gradle",
-        content = root_build,
-    })
+    properties_values := make(map[string]string)
+    defer delete(properties_values)
+    gradle_properties, properties_err := render_named_template(templates_dir, "gradle/gradle.properties.in", properties_values)
+    if properties_err != "" do return properties_err
+    add_file(files, "gradle.properties", gradle_properties, false)
+    delete(gradle_properties)
 
-    props := strings.concatenate({
-        "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n",
-        "android.useAndroidX=true\n",
-        "android.nonTransitiveRClass=true\n",
-    })
-    append(files, GeneratedFile{
-        path    = "gradle-project/gradle.properties",
-        content = props,
-    })
+    app_values := make(map[string]string)
+    defer delete(app_values)
+    app_values["app.package"] = model.app.pckg
+    app_values["app.compileSdk"] = fmt.tprintf("%d", model.app.compile_sdk)
+    app_values["app.minSdk"] = fmt.tprintf("%d", model.app.min_sdk)
+    app_values["app.targetSdk"] = fmt.tprintf("%d", model.app.target_sdk)
+    app_values["app.versionCode"] = fmt.tprintf("%d", model.app.version_code)
+    app_values["app.versionName.groovy"] = groovy_escape(model.app.version_name)
+    app_values["runtime.native"] = "false"
+    if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE do app_values["runtime.native"] = "true"
+    app_build, app_err := render_named_template(templates_dir, "gradle/app.build.gradle.in", app_values)
+    if app_err != "" do return app_err
+    add_file(files, "app/build.gradle", app_build, false)
+    delete(app_build)
 
-    app_build := strings.concatenate({
-        "plugins {\n",
-        "    id 'com.android.application'\n",
-        "}\n\n",
-        "android {\n",
-        "    namespace '", pkg, "'\n",
-        "    compileSdk 34\n\n",
-        "    defaultConfig {\n",
-        "        applicationId '", pkg, "'\n",
-        "        minSdk ", min_s, "\n",
-        "        targetSdk 34\n",
-        "        versionCode 1\n",
-        "        versionName \"1.0\"\n\n",
-        "        ndk {\n",
-        "            abiFilters 'arm64-v8a'\n",
-        "        }\n",
-        "    }\n\n",
-        "    buildTypes {\n",
-        "        release {\n",
-        "            minifyEnabled false\n",
-        "        }\n",
-        "        debug {\n",
-        "            jniDebuggable true\n",
-        "        }\n",
-        "    }\n\n",
-        "    compileOptions {\n",
-        "        sourceCompatibility JavaVersion.VERSION_17\n",
-        "        targetCompatibility JavaVersion.VERSION_17\n",
-        "    }\n\n",
-        "    sourceSets {\n",
-        "        main {\n",
-        "            java.srcDirs = ['src/main/java']\n",
-        "            res.srcDirs = ['src/main/res']\n",
-        "            manifest.srcFile 'src/main/AndroidManifest.xml'\n",
-        "            jniLibs.srcDirs = ['src/main/jniLibs']\n",
-        "        }\n",
-        "    }\n",
-        "}\n\n",
-        "dependencies {\n",
-        "    implementation 'androidx.appcompat:appcompat:1.6.1'\n",
-        "    implementation 'com.google.android.material:material:1.11.0'\n",
-        "    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'\n",
-        "}\n",
-    })
-    append(files, GeneratedFile{
-        path    = "gradle-project/app/build.gradle",
-        content = app_build,
-    })
+    return ""
+}
 
-    readme := strings.concatenate({
-        "# Gradle project shell (asstudio)\n\n",
-        "Copy the Phase-1 generated tree into Android layout:\n\n",
-        "```\n",
-        "AndroidManifest.xml  -> app/src/main/AndroidManifest.xml\n",
-        "res/                 -> app/src/main/res/\n",
-        "java/                -> app/src/main/java/\n",
-        "native .so           -> app/src/main/jniLibs/arm64-v8a/\n",
-        "```\n\n",
-        "Then from `gradle-project/`:\n\n",
-        "```\n",
-        "./gradlew :app:assembleDebug\n",
-        "```\n",
-    })
-    append(files, GeneratedFile{
-        path    = "gradle-project/README.md",
-        content = readme,
-    })
+@(private)
+groovy_escape :: proc(value: string) -> string {
+    b: strings.Builder
+    strings.builder_init(&b)
+    defer strings.builder_destroy(&b)
+    for char in value {
+        switch char {
+        case '\\': strings.write_string(&b, "\\\\")
+        case '\'': strings.write_string(&b, "\\'")
+        case '\n': strings.write_string(&b, "\\n")
+        case '\r': strings.write_string(&b, "\\r")
+        case:      strings.write_rune(&b, char)
+        }
+    }
+    return strings.clone(strings.to_string(b))
+}
+
+default_project_config_json :: proc(model: parser.AppModel, options: GenerationOptions) -> string {
+    builder := options.builder
+    if builder == "" {
+        builder = "gradle"
+        if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE do builder = "odin_bundle"
+    }
+    variant := options.variant
+    if variant == "" do variant = "debug"
+    plugin_version := options.gradle_plugin_version
+    if plugin_version == "" do plugin_version = DEFAULT_ANDROID_GRADLE_PLUGIN_VERSION
+    return fmt.tprintf(`{
+  "schemaVersion": 1,
+  "builder": "%s",
+  "variant": "%s",
+  "androidGradlePluginVersion": "%s",
+  "nativeAbis": ["arm64-v8a"],
+  "odinMinimumOSVersion": 29,
+  "gradleArgs": []
+}
+`, json_escape(builder), json_escape(variant), json_escape(plugin_version))
+}
+
+@(private)
+json_escape :: proc(value: string) -> string {
+    b: strings.Builder
+    strings.builder_init(&b)
+    defer strings.builder_destroy(&b)
+    for char in value {
+        switch char {
+        case '\\': strings.write_string(&b, "\\\\")
+        case '"':  strings.write_string(&b, "\\\"")
+        case '\n': strings.write_string(&b, "\\n")
+        case '\r': strings.write_string(&b, "\\r")
+        case '\t': strings.write_string(&b, "\\t")
+        case:      strings.write_rune(&b, char)
+        }
+    }
+    return strings.clone(strings.to_string(b))
+}
+
+default_project_readme :: proc(model: parser.AppModel) -> string {
+    runtime_note := "Java/XML Activity scaffolding; handwritten Java stays under app/src/main/java."
+    if model.app.runtime_mode == parser.RUNTIME_JAVA_XML_ODIN_JNI {
+        runtime_note = "XML screens and generated Java Activity glue; native logic is in native/ and JNI is generated."
+    } else if model.app.runtime_mode == parser.RUNTIME_ODIN_NATIVE {
+        runtime_note = "Odin owns the NativeActivity lifecycle and native window; this mode does not render XML layouts."
+    }
+    return fmt.tprintf(`# %s
+
+%s
+
+` + "## Workflow\n\n" +
+        "Edit `model.json`, then run `asstudio build .` to validate, refresh generated files, compile the Odin library if selected, and assemble an APK.\n\n" +
+        "```sh\nasstudio validate model.json\nasstudio generate model.json -o .\nasstudio build . --offline\nasstudio install .\nasstudio run .\nasstudio logcat . --filter AndroidRuntime:E\n```\n\n" +
+        "Generated XML, manifest, build files, and ScreenBase classes are regenerated. `*Activity.java`, `native/logic.odin`, and `native/main.odin` are user-owned and are only created when missing. Keep your implementation in those user-owned files or add new source files beside them.\n\n" +
+        "Declare model-relative files under `app.assets`; they are copied into the app assets or Android resources. `asstudio.project.json` controls the builder, Gradle arguments, ABI list, and APK output name.\n",
+        model.app.name,
+        runtime_note,
+    )
+}
+
+generated_gitignore :: proc() -> string {
+    return `.gradle/
+build/
+app/build/
+local.properties
+dist/
+*.apk
+*.aab
+app/src/main/lib/*/
+`
 }

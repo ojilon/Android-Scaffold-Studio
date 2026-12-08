@@ -1,16 +1,7 @@
-# App Module
+# App package
 
-The CLI: `src/app/main.cpp` -> executable `AndroidScaffoldStudio`.
+`src/app/main.odin` is the CLI entry point. The package coordinates the parser, validator, code generator, project writer, configured Android/Odin tools, Gradle/Odin builds, and adb operations.
 
-```
-AndroidScaffoldStudio validate <model.json>
-AndroidScaffoldStudio generate <model.json> [-o <outdir>] [--templates <dir>]
-AndroidScaffoldStudio --help | --version
-```
+Commands: `validate`, `generate`, `build`, `install`, `run`, `logcat`, `test`, and `config`. See `README.md` for usage and `docs/STATUS.md` for verified state. External commands run as argument vectors and stream stdout/stderr to the terminal.
 
-Exit codes: `0` success/valid, `1` invalid model or failed generation, `2` bad
-command line.
-
-The CLI owns argument parsing and exit codes only. It wires `parser` ->
-`validator` -> `codegen` -> `scaffolder` and nothing else; `main` is also the one
-place where an exception may escape to the runtime.
+Project-level build settings live in `asstudio.project.json`; SDK/JDK/NDK/tool paths live in environment variables or the user config. Keep the browser UI outside this package; the CLI must remain usable without it.

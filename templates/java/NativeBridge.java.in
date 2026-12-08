@@ -1,0 +1,13 @@
+// asstudio:generated v2 DO NOT EDIT
+package {{package}};
+
+/** Small JNI API. Payloads are written to a private file instead of crossing JNI as large strings. */
+public final class NativeBridge {
+    static {
+        System.loadLibrary("asstudio");
+    }
+
+    private NativeBridge() {}
+
+    public static native int dispatch(String action, String requestJson, String outputPath);
+}
