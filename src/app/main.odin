@@ -12,18 +12,24 @@ import "core:strings"
 
 
 main :: proc() {
-    if len(os.args) < 2 {
-        print_help()
-        os.exit(2)
+
+    {
+        if len(os.args) < 2 {
+            print_help()
+            os.exit(2)
+        }
+
+        run_cli(os.args[1:])
     }
-    os.exit(run_cli(os.args[1:]))
+
+    os.exit(0)
 }
 
 run_cli :: proc(args: []string) -> int {
-    if len(args) == 0 { 
+    if len(args) == 0 {
         return 2
     }
-    
+
     command := args[0]
     rest := args[1:]
     switch command {
@@ -363,8 +369,8 @@ do_logcat :: proc(args: []string) -> int {
     i := 0
     for i < len(args) {
         argument := args[i]
-        idx := i 
-        
+        idx := i
+
         if argument == "--package" {
             value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
