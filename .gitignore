@@ -46,3 +46,6 @@ Desktop.ini
 *.temp
 *.bak
 *.orig
+
+#clang
+.clangd
