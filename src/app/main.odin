@@ -93,8 +93,7 @@ do_generate :: proc(args: []string) -> int {
     output_dir := ""
     options: GenerateOptions
 
-    i := 0
-    for i < len(args) {
+    for i in 0..< len(args) {
         argument := args[i]
         if argument == "-o" || argument == "--out" {
             value, err := next_option_value(args, &i, argument)
