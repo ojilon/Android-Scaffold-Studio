@@ -116,12 +116,17 @@ replace_string :: proc(target: ^string, new_value: string) {
 }
 
 set_project_variant :: proc(config: ^ProjectConfig, model: parser.AppModel, value: string) {
-    if value == "" || config.variant == value do return
+    if value == "" || config.variant == value {
+        return
+    }
     delete(config.variant)
     config.variant = strings.clone(value)
+
     if !config.apk_name_custom {
         delete(config.apk_name)
         config.apk_name = fmt.tprintf("%s-%s.apk", package_tail_name(model.app.pckg), value)
+
+        fmt.printf("set_porject_variant: config.apk_name -> %s \n", config.apk_name)
     }
 }
 

@@ -24,6 +24,7 @@ main :: proc() {
             print_help()
             os.exit(2)
         }
+        fmt.printf("main: %s \n", os.args)
 
         run_cli(os.args[1:])
     }
@@ -41,6 +42,7 @@ run_cli :: proc(args: []string) -> int {
 
     command := args[0] // <generate> picked up 
     rest := args[1:] // "amples/hello.json -o generated/hello2" is expected
+    fmt.printf("run_cli: %s \n", rest)
 
     //given the example command used it <generate> 
     switch command {
@@ -128,6 +130,7 @@ do_generate :: proc(args: []string) -> int {
 
     for i in 0..< len(args) {
         argument := args[i]
+        fmt.printf("do_generate: %s \n", argument)
 
         /*
         get the copy of the i
@@ -135,10 +138,11 @@ do_generate :: proc(args: []string) -> int {
         */ 
         idx := i
         
-        if argument == "-o" || argument == "--out" {
-            value, err := next_option_value(args, &idx, argument)
-            if err != "" do return cli_error(err)
-            output_dir = value
+        if (strings.equal_fold(argument, "-o") == true || strings.equal_fold(argument, "-out") == true) && i + 1 < len(args)  {
+            model_path = args[i-1]
+            output_dir = args[i+1]
+            break
+            
         } else if argument == "--templates" {
             value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
@@ -164,11 +168,15 @@ do_generate :: proc(args: []string) -> int {
         }
     }
 
+    fmt.printf("do_generate: %s \n", model_path)
+    fmt.printf("do_generate: %s \n", output_dir)
+    
     if model_path == "" || output_dir == "" {
         fmt.eprintln("usage: asstudio generate <model.json> -o <project-dir> [--templates <dir>]")
         return 2
     }
     if err, ok := generate_project(model_path, output_dir, options); !ok {
+        fmt.printf("do_generate: %s\n", err)
         fmt.eprintf("%s\n", err)
         return 1
     }

@@ -18,39 +18,106 @@ GenerateOptions :: struct {
 
 generate_project :: proc(model_path, output_dir: string, options: GenerateOptions = {}) -> (string, bool) {
     model_abs, model_abs_err := filepath.abs(model_path, context.temp_allocator)
-    if model_abs_err != nil do return fmt.tprintf("invalid model path %s: %v", model_path, model_abs_err), false
+    if model_abs_err != nil {
+        fmt.printf("invalid model path %s: %v", model_path, model_abs_err)
+        return fmt.tprintf("invalid model path %s: %v", model_path, model_abs_err), false
+    }
+    fmt.printf("generate_project: %s \n",model_abs)
 
     model, load_err, loaded := parser.load_from_file(model_abs)
-    if !loaded do return fmt.tprintf("parse error at %s: %s", load_err.path, load_err.message), false
+    if !loaded {
+        fmt.printf("parse error at %s: %s", load_err.path, load_err.message)
+        return fmt.tprintf("parse error at %s: %s", load_err.path, load_err.message), false
+    }
     defer parser.destroy_model(&model)
-    if err := validate_model_or_error(model); err != "" do return err, false
+
+    validate_model_feedback := validate_model_or_error(model)    
+    if validate_model_feedback != "" {
+        fmt.printf("generate_project: validate model failed -> %s \n", validate_model_feedback)
+         return validate_model_feedback, false
+    }
+    fmt.printf("generate_project => the validation likely passed: %s \n",validate_model_feedback)
 
     output_abs, output_abs_err := filepath.abs(output_dir, context.temp_allocator)
-    if output_abs_err != nil do return fmt.tprintf("invalid output directory %s: %v", output_dir, output_abs_err), false
+    if output_abs_err != nil {
+        fmt.printf("invalid output directory %s: %v", output_dir, output_abs_err)
+        return fmt.tprintf("invalid output directory %s: %v", output_dir, output_abs_err), false
+    }
+    fmt.printf("Output directory: %s \n", output_abs)
+    
     if err := os.make_directory_all(output_abs); err != nil {
+        fmt.printf("could not create output directory %s: %v", output_abs, err)
         return fmt.tprintf("could not create output directory %s: %v", output_abs, err), false
     }
+    fmt.printf("Output directory: %s \n", output_abs)
 
     config, config_err, config_ok := load_project_config(output_abs, model)
-    if !config_ok do return config_err, false
+    if !config_ok {
+        fmt.print("generate_project: loading project config failed")
+        return config_err, false
+    }
     defer destroy_project_config(&config)
-    if options.builder != "" do replace_owned(&config.builder, options.builder)
-    if options.variant != "" do set_project_variant(&config, model, options.variant)
-    if options.gradle_plugin_version != "" do replace_owned(&config.android_gradle_plugin, options.gradle_plugin_version)
-    if err := validate_project_config(model, config); err != "" do return err, false
+    fmt.printf("Config sample: %s \n", config.apk_name)
+    
+    if options.builder != "" {
+        fmt.printf("options.builder -> %s:  config.builder -> %s \n", options.builder, config.builder)
+        replace_owned(&config.builder, options.builder)
+
+        fmt.printf("After replace => options.builder -> %s:  config.builder -> %s \n", options.builder, config.builder)
+    }
+    fmt.printf("options.builder -> %s:  config.builder -> %s \n", options.builder, config.builder)
+    
+    if options.variant != "" {
+        fmt.printf("options.variant -> %s \n", options.variant)
+        set_project_variant(&config, model, options.variant)
+
+        fmt.printf("After setting project variant => options.variat -> %s \n", options.variant)
+    }
+    fmt.printf("options.variant -> %s \n", options.variant)
+    
+    if options.gradle_plugin_version != "" {
+        fmt.printf("options.gradle_plugin_version -> %s:  config.gradle_plugin_version -> %s \n", options.gradle_plugin_version, config.android_gradle_plugin)
+        
+        replace_owned(&config.android_gradle_plugin, options.gradle_plugin_version)
+
+        fmt.printf("After replacing => options.gradle_plugin_version -> %s:  config.gradle_plugin_version -> %s \n", options.gradle_plugin_version, config.android_gradle_plugin)
+    }
+    fmt.printf("options.gradle_plugin_version -> %s :  config.gradle_plugin_version -> %s \n", options.gradle_plugin_version, config.android_gradle_plugin)
+
+    validate_project_config_feedback := validate_project_config(model, config)
+    if validate_project_config_feedback != "" {
+        fmt.printf("generate_project at line ~60: Validate project config failed, %s \n", validate_project_config_feedback)
+         return validate_project_config_feedback, false
+    }
+    fmt.print(validate_project_config_feedback)
 
     tools, tools_err := core.resolve_tools()
-    if tools_err != "" do return tools_err, false
+    if tools_err != "" {
+        return tools_err, false
+    }
+    fmt.printf("generate_project: tools -> %s \n", tools)
+    
     templates_dir := resolve_templates_directory(options.templates_dir, tools.templates)
     if templates_dir == "" || !os.is_dir(templates_dir) {
+        fmt.print("generate_project: templates not found; use --templates <dir>, ASSTUDIO_TEMPLATES, or run from a checkout containing templates/")
         return "templates not found; use --templates <dir>, ASSTUDIO_TEMPLATES, or run from a checkout containing templates/", false
     }
+    fmt.printf("generate_project: templates directory -> %s \n", templates_dir)
 
     model_source_dir := filepath.dir(model_abs)
     if err := refresh_generated_project(model, model_source_dir, output_abs, config, templates_dir); err != "" {
+        fmt.printf("generate_project: from refresh generated project -> %s \n", err)
         return err, false
     }
-    if err := copy_model_file(model_abs, output_abs); err != "" do return err, false
+    fmt.printf("generate_project: model source dir -> %s \n", model_source_dir)
+
+    copy_model_file_feedback := copy_model_file(model_abs, output_abs)
+    if copy_model_file_feedback != "" {
+        fmt.printf("generate_project: from copy_model_file -> %s\n", copy_model_file_feedback)
+        return copy_model_file_feedback, false
+    }
+    fmt.printf("generate_project: from copy_model_file -> %s \n", copy_model_file_feedback)
+    
     fmt.printf("\nProject ready: %s\n", output_abs)
     return "", true
 }
@@ -209,7 +276,9 @@ same_path :: proc(left, right: string) -> bool {
 }
 
 replace_owned :: proc(target: ^string, value: string) {
-    if value == "" do return
+    if value == "" {
+        return
+    }
     delete(target^)
     target^ = strings.clone(value)
 }
