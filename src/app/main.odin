@@ -10,7 +10,9 @@ import "core:strconv"
 import "core:strings"
 
 
-
+/*
+The project entry or starting point
+*/
 main :: proc() {
 
     {
