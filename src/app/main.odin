@@ -14,6 +14,10 @@ import "core:strings"
 The project entry or starting point
 */
 main :: proc() {
+    /*
+    Using "<asstudio> <generate> samples/hello.json -o generated/hello2" as the 
+    example
+    */
 
     {
         if len(os.args) < 2 {
@@ -28,15 +32,25 @@ main :: proc() {
 }
 
 run_cli :: proc(args: []string) -> int {
+    /*
+    "<generate> samples/hello.json -o generated/hello2" expected as the input 
+    */
     if len(args) == 0 {
         return 2
     }
 
-    command := args[0]
-    rest := args[1:]
+    command := args[0] // <generate> picked up 
+    rest := args[1:] // "amples/hello.json -o generated/hello2" is expected
+
+    //given the example command used it <generate> 
     switch command {
     case "validate": return do_validate(rest)
-    case "generate": return do_generate(rest)
+
+    //this is the active case
+    case "generate": 
+        // "samples/hello.json -o generated/hello2" is the expected input to the function
+        return do_generate(rest)
+        
     case "build": return do_build(rest)
     case "install": return do_install(rest)
     case "run": return do_run(rest)
@@ -102,13 +116,24 @@ do_validate :: proc(args: []string) -> int {
 }
 
 do_generate :: proc(args: []string) -> int {
+    /*
+    expect "<asstudio> <generate> samples/hello.json -o generated/hello2" as the kind of input
+    from args
+    - "asstudio" and  "generate" are  left out -> not expected to enter this function 
+    */
+    
     model_path := ""
     output_dir := ""
     options: GenerateOptions
 
     for i in 0..< len(args) {
         argument := args[i]
-        idx := i //get the copy of the i 
+
+        /*
+        get the copy of the i
+        i is immutable, not passed to the other procedures
+        */ 
+        idx := i
         
         if argument == "-o" || argument == "--out" {
             value, err := next_option_value(args, &idx, argument)
