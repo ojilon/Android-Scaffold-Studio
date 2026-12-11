@@ -108,24 +108,26 @@ do_generate :: proc(args: []string) -> int {
 
     for i in 0..< len(args) {
         argument := args[i]
+        idx := i //get the copy of the i 
+        
         if argument == "-o" || argument == "--out" {
-            value, err := next_option_value(args, ^i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             output_dir = value
         } else if argument == "--templates" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             options.templates_dir = value
         } else if argument == "--builder" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             options.builder = value
         } else if argument == "--variant" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             options.variant = value
         } else if argument == "--gradle-plugin-version" {
-            value, err := next_option_value(args, &i, argument)
+            value, err := next_option_value(args, &idx, argument)
             if err != "" do return cli_error(err)
             options.gradle_plugin_version = value
         } else if strings.has_prefix(argument, "-") {
@@ -135,7 +137,6 @@ do_generate :: proc(args: []string) -> int {
         } else {
             return cli_error(fmt.tprintf("unexpected argument %s", argument))
         }
-        i += 1
     }
 
     if model_path == "" || output_dir == "" {
