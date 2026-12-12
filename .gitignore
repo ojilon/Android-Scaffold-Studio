@@ -49,3 +49,6 @@ Desktop.ini
 
 #clang
 .clangd
+
+#.txt files
+*.txt
