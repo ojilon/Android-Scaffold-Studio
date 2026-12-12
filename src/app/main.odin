@@ -123,6 +123,7 @@ do_generate :: proc(args: []string) -> int {
     from args
     - "asstudio" and  "generate" are  left out -> not expected to enter this function 
     */
+    fmt.printf("TRACE do_generate enter args=%d -> calls generate_project \n", len(args))
     
     model_path := ""
     output_dir := ""
@@ -176,10 +177,11 @@ do_generate :: proc(args: []string) -> int {
         return 2
     }
     if err, ok := generate_project(model_path, output_dir, options); !ok {
-        fmt.printf("do_generate: %s\n", err)
-        fmt.eprintf("%s\n", err)
+        fmt.eprintf("do_generate: %s\n", err)
+        fmt.printf("TRACE do_generate exit FAILED err=%s -> returned to run_cli \n", err)
         return 1
     }
+    fmt.printf("TRACE do_generate exit OK -> returned to run_cli \n")
     return 0
 }
 

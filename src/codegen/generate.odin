@@ -37,7 +37,6 @@ generate_all :: proc(model: parser.AppModel, templates_dir: string, options: Gen
         xml_escape(model.app.name),
     )
     add_file(&files, "app/src/main/res/values/strings.xml", strings_xml, false)
-    delete(strings_xml)
 
     styles_xml := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- asstudio:generated v2 DO NOT EDIT -->\n<resources>\n    <style name=\"AppTheme\" parent=\"@android:style/Theme.Material.Light.NoActionBar\">\n        <item name=\"android:fontFamily\">sans</item>\n        <item name=\"android:colorAccent\">#6750A4</item>\n        <item name=\"android:windowLightStatusBar\">true</item>\n    </style>\n</resources>\n"
     add_file(&files, "app/src/main/res/values/styles.xml", styles_xml, false)
@@ -95,15 +94,12 @@ generate_all :: proc(model: parser.AppModel, templates_dir: string, options: Gen
     gradle_err := append_gradle_project(&files, model, templates_dir, effective_options)
     if gradle_err != "" do return files, gradle_err
 
-    // The project-level workflow choices are intentionally user-owned. They
-    // control the build loop but do not change the app's source model.
     default_project_config := default_project_config_json(model, effective_options)
     add_file(&files, "asstudio.project.json", default_project_config, true)
     delete(default_project_config)
 
     project_readme := default_project_readme(model)
     add_file(&files, "README.md", project_readme, true)
-    delete(project_readme)
 
     add_file(&files, ".gitignore", generated_gitignore(), false)
     add_file(&files, "app/src/main/assets/.gitkeep", "", false)

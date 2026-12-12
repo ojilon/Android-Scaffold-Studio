@@ -76,16 +76,31 @@ default_project_config_json :: proc(model: parser.AppModel, options: GenerationO
     if variant == "" do variant = "debug"
     plugin_version := options.gradle_plugin_version
     if plugin_version == "" do plugin_version = DEFAULT_ANDROID_GRADLE_PLUGIN_VERSION
-    return fmt.tprintf(`{
+
+    // NOTE: `fmt.tprintf` cannot be used here because the JSON template contains
+    // literal `{` and `}` braces, which Odin's fmt interprets as format verbs and
+    // would corrupt the output (e.g. "%!(MISSING CLOSE BRACE)"). Build it with a
+    // strings.Builder allocated on the heap so the result is owned and can be deleted.
+    sb: strings.Builder
+    strings.builder_init(&sb, context.allocator)
+    defer strings.builder_destroy(&sb)
+    strings.write_string(&sb, `{
   "schemaVersion": 1,
-  "builder": "%s",
-  "variant": "%s",
-  "androidGradlePluginVersion": "%s",
+  "builder": "`)
+    strings.write_string(&sb, json_escape(builder))
+    strings.write_string(&sb, `",
+  "variant": "`)
+    strings.write_string(&sb, json_escape(variant))
+    strings.write_string(&sb, `",
+  "androidGradlePluginVersion": "`)
+    strings.write_string(&sb, json_escape(plugin_version))
+    strings.write_string(&sb, `",
   "nativeAbis": ["arm64-v8a"],
   "odinMinimumOSVersion": 29,
   "gradleArgs": []
 }
-`, json_escape(builder), json_escape(variant), json_escape(plugin_version))
+`)
+    return strings.to_string(sb)
 }
 
 @(private)

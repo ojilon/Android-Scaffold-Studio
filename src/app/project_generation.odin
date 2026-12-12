@@ -17,6 +17,7 @@ GenerateOptions :: struct {
 }
 
 generate_project :: proc(model_path, output_dir: string, options: GenerateOptions = {}) -> (string, bool) {
+    fmt.printf("TRACE generate_project enter model_path=%s output_dir=%s \n", model_path, output_dir)
     model_abs, model_abs_err := filepath.abs(model_path, context.temp_allocator)
     if model_abs_err != nil {
         fmt.printf("invalid model path %s: %v", model_path, model_abs_err)
@@ -43,17 +44,19 @@ generate_project :: proc(model_path, output_dir: string, options: GenerateOption
         fmt.printf("invalid output directory %s: %v", output_dir, output_abs_err)
         return fmt.tprintf("invalid output directory %s: %v", output_dir, output_abs_err), false
     }
-    fmt.printf("Output directory: %s \n", output_abs)
+    fmt.printf("generate_project: output directory -> %s \n", output_abs)
     
     if err := os.make_directory_all(output_abs); err != nil {
         fmt.printf("could not create output directory %s: %v", output_abs, err)
         return fmt.tprintf("could not create output directory %s: %v", output_abs, err), false
     }
-    fmt.printf("Output directory: %s \n", output_abs)
+    fmt.printf("generate_rproject: -> output directory: %s \n", output_abs)
 
+    fmt.printf("TRACE generate_project -> load_project_config(project_dir=%s) \n", output_abs)
     config, config_err, config_ok := load_project_config(output_abs, model)
     if !config_ok {
-        fmt.print("generate_project: loading project config failed")
+        fmt.printf("generate_project: loading project config failed \n Error: %s \n", config_err)
+        fmt.printf("TRACE generate_project <- load_project_config FAILED err=%s \n", config_err)
         return config_err, false
     }
     defer destroy_project_config(&config)
@@ -105,10 +108,13 @@ generate_project :: proc(model_path, output_dir: string, options: GenerateOption
     fmt.printf("generate_project: templates directory -> %s \n", templates_dir)
 
     model_source_dir := filepath.dir(model_abs)
-    if err := refresh_generated_project(model, model_source_dir, output_abs, config, templates_dir); err != "" {
-        fmt.printf("generate_project: from refresh generated project -> %s \n", err)
-        return err, false
+
+    refresh_generated_project_feedback := refresh_generated_project(model, model_source_dir, output_abs, config, templates_dir)
+    if refresh_generated_project_feedback != "" {
+        fmt.printf("generate_project: from refresh generated project -> %s \n", refresh_generated_project_feedback)
+        return refresh_generated_project_feedback, false
     }
+    fmt.printf("generate_project: referesh_generated_project -> %s \n", refresh_generated_project_feedback)
     fmt.printf("generate_project: model source dir -> %s \n", model_source_dir)
 
     copy_model_file_feedback := copy_model_file(model_abs, output_abs)
@@ -179,11 +185,15 @@ delete_violations :: proc(violations: [dynamic]validator.RuleViolation) {
 
 @(private)
 destroy_generation_files :: proc(files: [dynamic]codegen.GeneratedFile) {
+    fmt.printf("DGF: start %d files\n", len(files))
     for file in files {
+        fmt.printf("DGF: deleting %s\n", file.path)
         delete(file.path)
         delete(file.content)
     }
+    fmt.printf("DGF: deleted contents\n")
     delete(files)
+    fmt.printf("DGF: done\n")
 }
 
 @(private)
