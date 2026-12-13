@@ -4,7 +4,7 @@ import "../parser"
 import "core:fmt"
 import "core:strings"
 
-DEFAULT_ANDROID_GRADLE_PLUGIN_VERSION :: "9.3.2"
+DEFAULT_ANDROID_GRADLE_PLUGIN_VERSION :: "9.2.1"
 
 append_gradle_project :: proc(files: ^[dynamic]GeneratedFile, model: parser.AppModel, templates_dir: string, options: GenerationOptions) -> string {
     settings_values := make(map[string]string)
@@ -63,7 +63,7 @@ groovy_escape :: proc(value: string) -> string {
         case:      strings.write_rune(&b, char)
         }
     }
-    return strings.clone(strings.to_string(b))
+    return strings.clone(strings.to_string(b), context.temp_allocator)
 }
 
 default_project_config_json :: proc(model: parser.AppModel, options: GenerationOptions) -> string {
@@ -87,20 +87,26 @@ default_project_config_json :: proc(model: parser.AppModel, options: GenerationO
     strings.write_string(&sb, `{
   "schemaVersion": 1,
   "builder": "`)
-    strings.write_string(&sb, json_escape(builder))
+    escaped_builder := json_escape(builder)
+    strings.write_string(&sb, escaped_builder)
+    delete(escaped_builder)
     strings.write_string(&sb, `",
   "variant": "`)
-    strings.write_string(&sb, json_escape(variant))
+    escaped_variant := json_escape(variant)
+    strings.write_string(&sb, escaped_variant)
+    delete(escaped_variant)
     strings.write_string(&sb, `",
   "androidGradlePluginVersion": "`)
-    strings.write_string(&sb, json_escape(plugin_version))
+    escaped_plugin_version := json_escape(plugin_version)
+    strings.write_string(&sb, escaped_plugin_version)
+    delete(escaped_plugin_version)
     strings.write_string(&sb, `",
   "nativeAbis": ["arm64-v8a"],
   "odinMinimumOSVersion": 29,
   "gradleArgs": []
 }
 `)
-    return strings.to_string(sb)
+    return strings.clone(strings.to_string(sb))
 }
 
 @(private)

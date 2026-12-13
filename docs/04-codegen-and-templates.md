@@ -13,6 +13,8 @@ The generator returns `GeneratedFile { path, content, user_owned }` records. The
 
 The renderer supports `{{dotted.name}}` substitutions. Loops and conditional fragments are assembled in Odin before template rendering. Keep model values escaped for XML, Java/Groovy strings, or JSON at the boundary where they are inserted.
 
+This directory is the current starter scaffold, not yet a broad library of Android techniques. Templates should contain Studio-owned structure and glue; upstream platform bindings remain dependencies, and business behavior belongs in user-owned files. The template-by-template role, upstream source map, and recipe promotion checklist are documented in [the reference catalog](11-reference-catalog-and-reuse-plan.md).
+
 For modern AGP compatibility, the Gradle manifest omits the legacy manifest `package`, `uses-sdk`, and version attributes; Gradle's `namespace`, `minSdk`, `targetSdk`, and version fields are authoritative. The `odin_bundle` manifest includes `package` because the upstream AAPT2 bundler consumes it, while that bundler supplies its own SDK/version link flags.
 
 ## Generated project paths

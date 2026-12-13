@@ -175,11 +175,8 @@ validate_model_or_error :: proc(model: parser.AppModel) -> string {
 
 @(private)
 delete_violations :: proc(violations: [dynamic]validator.RuleViolation) {
-    for violation in violations {
-        delete(violation.id)
-        delete(violation.path)
-        delete(violation.message)
-    }
+    // Rule IDs and diagnostic text are static or temporary-allocator strings.
+    // Only the dynamic violation slice is owned by this result.
     delete(violations)
 }
 

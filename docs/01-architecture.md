@@ -42,4 +42,4 @@ Explicit CLI overrides take precedence for the current operation. Tool environme
 
 `codegen.GeneratedFile.user_owned` controls the write policy. Generated files are refreshed and recorded in `.asstudio/generated-files.txt`; old recorded generated paths absent from the next generation may be removed. Existing user-owned Activities, Odin logic, NativeActivity starter, project README, and project config are kept. App assets are source data: the source path is model-relative, and the configured target is refreshed from that source.
 
-See `docs/04-codegen-and-templates.md` for actual output paths and `docs/02-model-schema.md` for model inputs.
+See `docs/04-codegen-and-templates.md` for actual output paths, `docs/02-model-schema.md` for model inputs, and `docs/12-product-lifecycle.md` for the staged end-to-end product loop. The lifecycle plan distinguishes current supported runtimes from research candidates and later GUI/import/testing milestones.

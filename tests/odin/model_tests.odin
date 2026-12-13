@@ -124,6 +124,9 @@ test_codegen_emits_gradle_and_xml_scaffold :: proc(t: ^testing.T) {
     found_gradle := false
     found_user_activity := false
     for file in files {
+        if strings.has_suffix(file.path, ".java") {
+            testing.expect(t, !strings.contains(file.content, "%!("), "generated Java contains an Odin fmt placeholder error")
+        }
         if file.path == "app/src/main/AndroidManifest.xml" {
             found_manifest = true
             testing.expect(t, !strings.contains(file.content, "package=\"org.example.hello\""), "Gradle manifest should take its namespace from app/build.gradle")
@@ -166,11 +169,8 @@ test_native_bundle_manifest_uses_upstream_activity_and_package :: proc(t: ^testi
 
 @(private)
 destroy_test_violations :: proc(violations: [dynamic]validator.RuleViolation) {
-    for violation in violations {
-        delete(violation.id)
-        delete(violation.path)
-        delete(violation.message)
-    }
+    // Rule IDs and diagnostic text are static or temporary-allocator strings.
+    // Only the dynamic violation slice is owned by this result.
     delete(violations)
 }
 

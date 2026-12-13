@@ -1,32 +1,41 @@
 # Roadmap and deferred work
 
-The scope is deliberately staged. Do not interpret a roadmap item as current support unless `docs/STATUS.md` records a successful check.
+A roadmap item is not current support unless `docs/STATUS.md` records successful evidence. The detailed product sequence and acceptance gates are in [`12-product-lifecycle.md`](12-product-lifecycle.md); source provenance and recipe rules are in [`11-reference-catalog-and-reuse-plan.md`](11-reference-catalog-and-reuse-plan.md); the current Odin test suite is explained in [`13-testing-guide.md`](13-testing-guide.md).
 
 ## Current starting loop
 
-- Odin CLI contract and JSON/JSON5 model.
+- Odin CLI and versioned JSON/JSON5 model.
 - Validation for app metadata/runtime/SDK, screens/states/widgets/navigation/assets.
-- Templates for Java/XML/manifest/Gradle and the three supported app approaches.
-- User-owned logic starters separated from regenerated scaffold.
-- Tool-path/project configuration; Gradle or Odin bundler build orchestration.
-- adb install, launch, logcat, and combined test workflow.
-- Browser-only import/edit/export and approximate state/layout preview.
+- Starter templates for Java/XML/Gradle and the three current approaches: `java_xml`, `java_xml_odin_jni`, and `odin_native_activity`.
+- User-owned logic starters kept separate from regenerated scaffold.
+- Tool/project configuration; Gradle or Odin bundle orchestration.
+- adb install, launch, logcat and a combined build/install/launch/logcat command.
+- Browser-only model editor/import/export and approximate state/layout preview.
 
-## Next engineering priorities
+This is the current code boundary, not a fully verified Android product. See `docs/STATUS.md` for toolchain and device checks actually performed.
 
-1. Obtain a supported Odin compiler and run parser/validator/codegen tests; fix all compile failures before claiming a CLI release.
-2. Build each runtime against a known SDK/JDK/NDK/Gradle installation; exercise debug APK install/launch/logcat on emulator/device.
-3. Add generated-project integration tests for preservation of edited user-owned Java/Odin and cleanup of stale generated files.
-4. Complete the JNI file-result contract, Java result parsing, exception/thread behavior, and reproducible bridge test.
-5. Validate XML/resource outputs with Android build tools and improve resource/icon handling based on actual APK builds.
+## Ordered engineering priorities
 
-## Later, not part of this starting loop
+Follow the phase gates in `docs/12-product-lifecycle.md` and pause for owner review after each:
 
-- Complete browser project editing, property panels, drag/drop, selection, preview fidelity, and a localhost/local-service API.
-- Odin-owned desktop window/UI and a real native renderer.
-- Android XML/Java/Gradle import and safe round-trip preservation.
-- Template library/version management, plugins, undo/redo, and collaborative workflows.
-- Automatic Android SDK/NDK/Gradle installation, build cache management, emulator management, and release signing/keystore UI.
-- Wider platform widgets, Material/AndroidX dependency management, accessibility analysis, localization editor, state-machine authoring, and complex navigation.
+1. **Phase 0 — CLI baseline:** verify Odin build/tests and all three existing runtime paths; use Gradle 9.9.3/NDK 30, local caches, explicit APK output/install target, and named-device evidence.
+2. **Phase 1 — Reusable techniques:** add a small provenance-backed recipe set and only claim what has build/device evidence.
+3. **Phase 2 — Project/screen source model:** keep a root `model.json` with modular project files; define HTML/CSS as visual screen authoring source and model/code as behavior/runtime source.
+4. **Phase 3 — User code and safe regeneration:** test file ownership, diffs and Java/Odin extension points.
+5. **Phase 4 — White-box tests, traces, device workflow, reports and CI/release automation:** show internal stages and source paths, not only final pass/fail; define CI/release gates in `docs/14-ci-cd-and-release-plan.md`.
+6. **Phase 7 — Prioritized GUI loop:** HTML/CSS/TypeScript screen design -> supported-subset XML/resource conversion -> CLI Gradle build -> explicit APK install/test. Then pause for visual/device review.
+7. **Phase 5 — Import:** document XML/Java/Gradle parsing first, then read-only inventory and safe scoped editing of existing projects.
 
-An APK/device test is a gate for claiming a runtime path works. Record tool versions, exact commands, and observed failures in `docs/STATUS.md`.
+**Phase 6 is deferred** as the owner's later game/distribution competence test; do not build a game during these phases. Vulkan remains beyond that test unless separately requested.
+
+## Explicitly not supported today
+
+- Odin-led Java/XML UI or a fourth hybrid runtime beyond the three listed above.
+- General AndroidX/Material, camera/storage/network or game-engine recipe library.
+- Android instrumentation authoring, visual UX assertions, HTML reports or local report server.
+- Full browser-to-CLI integration, code editing/round-trip regeneration, undo/redo or visual fidelity with Android.
+- Android XML/Java/Gradle project import and safe round-trip editing.
+- raylib/Vulkan Android app generation.
+- Automatic SDK/NDK/Gradle installation, emulator management, release signing/keystore UI or plugin ecosystem.
+
+An APK/device test is a gate for claiming a runtime or recipe works. Record tool versions, exact commands, target device/API, observed result and remaining limitations in `docs/STATUS.md`.

@@ -14,7 +14,7 @@ This guide reflects the Windows toolchain versions supplied for this project. Th
 | NDK | Version 30 for Odin native builds; legacy `ndk-bundle` 22 is not the configured NDK |
 | Platform Tools | 37.0.0 |
 | Browser preview | pnpm 12.26.0 and TypeScript 7.0.2 |
-| Generated Android Gradle Plugin | 9.3.2 by default; each generated project can override it |
+| Generated Android Gradle Plugin | 9.2.1 by default (verified with Gradle 9.9.3); each generated project can override it |
 
 The Java/XML starter defaults to `minSdk: 26`. Odin's Android bindings require API 29 or newer, so both Odin JNI and NativeActivity samples stay at `minSdk: 29`. Do not lower that Odin minimum to 26.
 
@@ -88,7 +88,7 @@ To make a NativeActivity project honor the model's SDK/version metadata, select 
 .\build\asstudio.exe build generated\native-activity
 ```
 
-The default generated Gradle plugin version is 9.3.2. It can be overridden at generation time with `--gradle-plugin-version <version>` or in the user-owned `asstudio.project.json` field `androidGradlePluginVersion`. Keep the Android Gradle Plugin and installed Gradle versions compatible when changing either.
+The default generated Gradle plugin version is 9.2.1. It can be overridden at generation time with `--gradle-plugin-version <version>` or in the user-owned `asstudio.project.json` field `androidGradlePluginVersion`. Keep the Android Gradle Plugin and installed Gradle versions compatible when changing either.
 
 ## Browser preview with pnpm
 

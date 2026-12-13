@@ -7,6 +7,7 @@ import "core:os"
 import "core:fmt"
 import "../../src/app"
 import "../../src/parser"
+import "../../src/codegen"
 
 // Helper to create a clean scratch folder per test so runs don't collide
 make_test_dir :: proc(t: ^testing.T, name: string, loc := #caller_location) -> string {
@@ -101,6 +102,7 @@ test_load_project_config_corrupted_binary :: proc(t: ^testing.T) {
 	defer app.destroy_project_config(&cfg)
 
 	cfg_snapshot := format_string_fields(cfg)
+	defer delete(cfg_snapshot)
 	rec(
 		&rec_ctx,
 		"load_project_config",
@@ -136,4 +138,121 @@ test_do_generate_missing_output_dir :: proc(t: ^testing.T) {
 	if testing.failed(t) {
 		fmt.eprintf("\n--- TRACE LOG ---\n%s", rec_dump(&rec_ctx))
 	}
+}
+
+@(test)
+test_parse_generate_options_before_output :: proc(t: ^testing.T) {
+	args := []string{"samples/native-activity.json", "--builder", "gradle", "-o", "build/generated"}
+	parsed, parse_err := app.parse_generate_args(args)
+	testing.expect_value(t, parse_err, "")
+	testing.expect_value(t, parsed.model_path, "samples/native-activity.json")
+	testing.expect_value(t, parsed.options.builder, "gradle")
+	testing.expect_value(t, parsed.output_dir, "build/generated")
+}
+
+@(test)
+test_parse_generate_rejects_missing_option_value :: proc(t: ^testing.T) {
+	args := []string{"samples/hello.json", "--builder"}
+	_, parse_err := app.parse_generate_args(args)
+	testing.expect(t, strings.contains(parse_err, "requires a value"), "expected a clear missing-value diagnostic")
+}
+
+@(test)
+test_load_valid_project_config_replaces_default_slices :: proc(t: ^testing.T) {
+	scratch := make_test_dir(t, "valid_project_config")
+	defer os.remove_all(scratch)
+
+	model: parser.AppModel
+	model.app.name = "Config test"
+	model.app.pckg = "com.example.config"
+	model.app.runtime_mode = parser.RUNTIME_JAVA_XML
+	model.app.version_code = 1
+	model.app.version_name = "1.0"
+	model.app.min_sdk = 26
+
+	config_path, join_err := filepath.join({scratch, "asstudio.project.json"}, context.temp_allocator)
+	testing.expect(t, join_err == nil, "could not construct project config path")
+	if join_err != nil do return
+
+	config_text := `{
+  "builder": "gradle",
+  "variant": "debug",
+  "androidGradlePluginVersion": "9.2.1",
+  "nativeAbis": ["arm64-v8a"],
+  "gradleArgs": []
+}`
+	write_err := os.write_entire_file(config_path, transmute([]byte)config_text)
+	testing.expect(t, write_err == nil, "could not write valid project config fixture")
+	if write_err != nil do return
+
+	config, load_err, ok := app.load_project_config(scratch, model)
+	defer app.destroy_project_config(&config)
+	testing.expect(t, ok, load_err)
+	if !ok do return
+	testing.expect_value(t, config.builder, "gradle")
+	testing.expect_value(t, len(config.native_abis), 1)
+	testing.expect_value(t, config.native_abis[0], "arm64-v8a")
+	testing.expect_value(t, len(config.gradle_args), 0)
+}
+
+@(test)
+test_generation_preserves_user_activity_and_removes_stale_generated_files :: proc(t: ^testing.T) {
+	scratch := make_test_dir(t, "generation_ownership")
+	defer os.remove_all(scratch)
+
+	model, load_err, loaded := parser.load_from_file("samples/hello.json")
+	testing.expect(t, loaded, load_err.message)
+	if !loaded do return
+	defer parser.destroy_model(&model)
+
+	files, generation_err := codegen.generate_all(model, "templates")
+	testing.expect_value(t, generation_err, "")
+	if generation_err != "" {
+		destroy_generated_test_files(files)
+		return
+	}
+	defer destroy_generated_test_files(files)
+	testing.expect_value(t, app.write_generated_output(files[:], scratch), "")
+
+	activity_path, activity_path_err := filepath.join({scratch, "app/src/main/java/com/oji/hello/HomeActivity.java"}, context.temp_allocator)
+	testing.expect(t, activity_path_err == nil, "could not construct user Activity path")
+	if activity_path_err != nil do return
+	activity_data, activity_read_err := os.read_entire_file(activity_path, context.temp_allocator)
+	testing.expect(t, activity_read_err == nil, "could not read generated user Activity")
+	if activity_read_err != nil do return
+	edited_activity := strings.concatenate({string(activity_data), "\n// retained user edit\n"}, context.temp_allocator)
+	write_activity_err := os.write_entire_file(activity_path, transmute([]byte)edited_activity)
+	testing.expect(t, write_activity_err == nil, "could not write user Activity edit")
+	if write_activity_err != nil do return
+
+	delete(model.screens[0].id)
+	model.screens[0].id = strings.clone("settings")
+	updated_files, updated_err := codegen.generate_all(model, "templates")
+	testing.expect_value(t, updated_err, "")
+	if updated_err != "" {
+		destroy_generated_test_files(updated_files)
+		return
+	}
+	defer destroy_generated_test_files(updated_files)
+	testing.expect_value(t, app.write_generated_output(updated_files[:], scratch), "")
+
+	retained_activity, retained_read_err := os.read_entire_file(activity_path, context.temp_allocator)
+	testing.expect(t, retained_read_err == nil, "user-owned Activity was removed during regeneration")
+	if retained_read_err == nil {
+		testing.expect(t, strings.contains(string(retained_activity), "retained user edit"), "regeneration overwrote the user's Activity edit")
+	}
+	home_layout, _ := filepath.join({scratch, "app/src/main/res/layout/home.xml"}, context.temp_allocator)
+	home_base, _ := filepath.join({scratch, "app/src/main/java/com/oji/hello/HomeScreenBase.java"}, context.temp_allocator)
+	settings_layout, _ := filepath.join({scratch, "app/src/main/res/layout/settings.xml"}, context.temp_allocator)
+	testing.expect(t, !os.exists(home_layout), "stale generated home layout should be removed")
+	testing.expect(t, !os.exists(home_base), "stale generated HomeScreenBase should be removed")
+	testing.expect(t, os.exists(settings_layout), "new settings layout should be generated")
+}
+
+destroy_generated_test_files :: proc(files: [dynamic]codegen.GeneratedFile) {
+	for file in files {
+		delete(file.path)
+		delete(file.content)
+	}
+	delete(files)
 }

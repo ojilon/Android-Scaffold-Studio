@@ -87,7 +87,7 @@ load_project_config :: proc(project_dir: string, model: parser.AppModel) -> (Pro
         replace_string(&config.apk_name, apk_override)
         config.apk_name_custom = true
     } else {
-        delete(apk_override)
+        // Missing keys return the static empty string; do not free that sentinel.
         delete(config.apk_name)
         config.apk_name = strings.clone(fmt.tprintf("%s-%s.apk", package_tail_name(model.app.pckg), config.variant))
     }
@@ -100,6 +100,7 @@ load_project_config :: proc(project_dir: string, model: parser.AppModel) -> (Pro
         if values, ok := json_value_array(value); ok {
             for abi in config.native_abis do delete(abi)
             delete(config.native_abis)
+            config.native_abis = nil
             for item in values {
                 if text, ok := json_value_string(item); ok {
                     append(&config.native_abis, strings.clone(text))
@@ -111,6 +112,7 @@ load_project_config :: proc(project_dir: string, model: parser.AppModel) -> (Pro
         if values, ok := json_value_array(value); ok {
             for arg in config.gradle_args do delete(arg)
             delete(config.gradle_args)
+            config.gradle_args = nil
             for item in values {
                 if text, ok := json_value_string(item); ok {
                     append(&config.gradle_args, strings.clone(text))
@@ -259,7 +261,7 @@ trace_preview :: proc(data: []byte, max_len: int = 200) -> string {
         }
     }
     if len(data) > max_len do strings.write_string(&b, fmt.tprintf(" ... (%d more bytes)", len(data)-max_len))
-    return strings.to_string(b)
+    return strings.clone(strings.to_string(b), context.temp_allocator)
 }
 
 trace_unexpected_token_hint :: proc(data: []byte) -> int {

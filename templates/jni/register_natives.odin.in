@@ -2,6 +2,7 @@
 // JNI_OnLoad registers one stable Java method; business logic stays in logic.odin.
 package engine
 
+import "base:runtime"
 import android "core:sys/android"
 
 @(export)
@@ -37,6 +38,8 @@ native_dispatch :: proc "c" (
     request_value: android.jstring,
     output_path_value: android.jstring,
 ) -> android.jint {
+    context = runtime.default_context()
+    defer free_all(context.temp_allocator)
     _ = bridge_class
     if action_value == nil || request_value == nil || output_path_value == nil {
         return 2

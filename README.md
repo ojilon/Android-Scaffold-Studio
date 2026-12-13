@@ -60,7 +60,7 @@ Tool configuration is optional when environment variables are set. Environment p
 
 The config file is `~/.config/asstudio/config.json` (Windows: `%APPDATA%/asstudio/config.json`; `XDG_CONFIG_HOME` is respected). Odin also recognizes `ODIN_ANDROID_SDK` and `ODIN_ANDROID_NDK`; Android tools recognize `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and `JAVA_HOME`.
 
-Each generated project has an optional `asstudio.project.json` controlling `builder`, `variant`, optional `apkName`, `androidGradlePluginVersion` (default 9.3.2), `gradleTask`, `gradleArgs`, `nativeAbis`, and `odinMinimumOSVersion`. The file is user-owned and is not overwritten. `odin_bundle` is available only for `odin_native_activity`; its current upstream implementation fixes APK `minSdk` at 29 and version metadata at `1`/`1.0`, and targets the newest installed Android platform. Use `builder: "gradle"` for exact model SDK/version metadata or any other minSdk.
+Each generated project has an optional `asstudio.project.json` controlling `builder`, `variant`, optional `apkName`, `androidGradlePluginVersion` (default 9.2.1, verified with Gradle 9.9.3), `gradleTask`, `gradleArgs`, `nativeAbis`, and `odinMinimumOSVersion`. The file is user-owned and is not overwritten. `odin_bundle` is available only for `odin_native_activity`; its current upstream implementation fixes APK `minSdk` at 29 and version metadata at `1`/`1.0`, and targets the newest installed Android platform. Use `builder: "gradle"` for exact model SDK/version metadata or any other minSdk.
 
 ## Model and generated/user-owned split
 
@@ -119,4 +119,4 @@ odin build src/app -out:build/asstudio -collection:src=src
 odin test tests/odin -collection:src=src
 ```
 
-Read [docs/STATUS.md](docs/STATUS.md) for commands actually verified in this workspace, outstanding Android toolchain requirements, and known limitations. Long-term GUI, preview parity, template editing, XML/Java import, round-trip generation, release signing, and deeper Odin UI work are deliberately deferred; see [docs/08-roadmap.md](docs/08-roadmap.md).
+Read [docs/STATUS.md](docs/STATUS.md) for commands actually verified in this workspace, outstanding Android toolchain requirements, and known limitations. The staged plan for reusable techniques, visual design, code editing, testing/reports, safe project import, games, and a future desktop shell is in [docs/12-product-lifecycle.md](docs/12-product-lifecycle.md). Reference provenance and template boundaries are in [docs/11-reference-catalog-and-reuse-plan.md](docs/11-reference-catalog-and-reuse-plan.md). The short roadmap is [docs/08-roadmap.md](docs/08-roadmap.md), [docs/13-testing-guide.md](docs/13-testing-guide.md) explains what the current Odin tests cover, and [docs/14-ci-cd-and-release-plan.md](docs/14-ci-cd-and-release-plan.md) describes the planned CI, APK artifacts, versioning, and automated release-note workflow.

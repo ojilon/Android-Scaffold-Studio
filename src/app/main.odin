@@ -26,10 +26,9 @@ main :: proc() {
         }
         fmt.printf("main: %s \n", os.args)
 
-        run_cli(os.args[1:])
+        exit_code := run_cli(os.args[1:])
+        os.exit(exit_code)
     }
-
-    os.exit(0)
 }
 
 run_cli :: proc(args: []string) -> int {
@@ -117,71 +116,60 @@ do_validate :: proc(args: []string) -> int {
     return 1
 }
 
-do_generate :: proc(args: []string) -> int {
-    /*
-    expect "<asstudio> <generate> samples/hello.json -o generated/hello2" as the kind of input
-    from args
-    - "asstudio" and  "generate" are  left out -> not expected to enter this function 
-    */
-    fmt.printf("TRACE do_generate enter args=%d -> calls generate_project \n", len(args))
-    
-    model_path := ""
-    output_dir := ""
-    options: GenerateOptions
+GenerateCommandArguments :: struct {
+    model_path: string,
+    output_dir: string,
+    options:    GenerateOptions,
+}
 
-    for i in 0..< len(args) {
+parse_generate_args :: proc(args: []string) -> (parsed: GenerateCommandArguments, error: string) {
+    i := 0
+    for i < len(args) {
         argument := args[i]
-        fmt.printf("do_generate: %s \n", argument)
-
-        /*
-        get the copy of the i
-        i is immutable, not passed to the other procedures
-        */ 
-        idx := i
-        
-        if (strings.equal_fold(argument, "-o") == true || strings.equal_fold(argument, "-out") == true) && i + 1 < len(args)  {
-            model_path = args[i-1]
-            output_dir = args[i+1]
-            break
-            
+        if argument == "-o" || argument == "-out" {
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return {}, err
+            if parsed.output_dir != "" do return {}, "output directory was specified more than once"
+            parsed.output_dir = value
         } else if argument == "--templates" {
-            value, err := next_option_value(args, &idx, argument)
-            if err != "" do return cli_error(err)
-            options.templates_dir = value
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return {}, err
+            parsed.options.templates_dir = value
         } else if argument == "--builder" {
-            value, err := next_option_value(args, &idx, argument)
-            if err != "" do return cli_error(err)
-            options.builder = value
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return {}, err
+            parsed.options.builder = value
         } else if argument == "--variant" {
-            value, err := next_option_value(args, &idx, argument)
-            if err != "" do return cli_error(err)
-            options.variant = value
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return {}, err
+            parsed.options.variant = value
         } else if argument == "--gradle-plugin-version" {
-            value, err := next_option_value(args, &idx, argument)
-            if err != "" do return cli_error(err)
-            options.gradle_plugin_version = value
+            value, err := next_option_value(args, &i, argument)
+            if err != "" do return {}, err
+            parsed.options.gradle_plugin_version = value
         } else if strings.has_prefix(argument, "-") {
-            return cli_error(fmt.tprintf("unknown generate option %s", argument))
-        } else if model_path == "" {
-            model_path = argument
+            return {}, fmt.tprintf("unknown generate option %s", argument)
+        } else if parsed.model_path == "" {
+            parsed.model_path = argument
         } else {
-            return cli_error(fmt.tprintf("unexpected argument %s", argument))
+            return {}, fmt.tprintf("unexpected argument %s", argument)
         }
+        i += 1
     }
+    return parsed, ""
+}
 
-    fmt.printf("do_generate: %s \n", model_path)
-    fmt.printf("do_generate: %s \n", output_dir)
-    
-    if model_path == "" || output_dir == "" {
-        fmt.eprintln("usage: asstudio generate <model.json> -o <project-dir> [--templates <dir>]")
+do_generate :: proc(args: []string) -> int {
+    parsed, parse_err := parse_generate_args(args)
+    if parse_err != "" do return cli_error(parse_err)
+    if parsed.model_path == "" || parsed.output_dir == "" {
+        fmt.eprintln("usage: asstudio generate <model.json> -o <project-dir> [--templates <dir>] [--builder gradle|odin_bundle]")
         return 2
     }
-    if err, ok := generate_project(model_path, output_dir, options); !ok {
-        fmt.eprintf("do_generate: %s\n", err)
-        fmt.printf("TRACE do_generate exit FAILED err=%s -> returned to run_cli \n", err)
+    if err, ok := generate_project(parsed.model_path, parsed.output_dir, parsed.options); !ok {
+        fmt.eprintf("%s\n", err)
         return 1
     }
-    fmt.printf("TRACE do_generate exit OK -> returned to run_cli \n")
     return 0
 }
 
@@ -407,30 +395,28 @@ do_logcat :: proc(args: []string) -> int {
     i := 0
     for i < len(args) {
         argument := args[i]
-        idx := i
-
         if argument == "--package" {
-            value, err := next_option_value(args, &idx, argument)
+            value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
             options.application_id = value
         } else if argument == "--filter" {
-            value, err := next_option_value(args, &idx, argument)
+            value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
             append(&options.filters, value)
         } else if argument == "--device" {
-            value, err := next_option_value(args, &idx, argument)
+            value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
             options.serial = value
         } else if argument == "--adb" {
-            value, err := next_option_value(args, &idx, argument)
+            value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
             options.adb = value
         } else if argument == "--adb-arg" {
-            value, err := next_option_value(args, &idx, argument)
+            value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
             append(&options.args, value)
         } else if argument == "--lines" {
-            value, err := next_option_value(args, &idx, argument)
+            value, err := next_option_value(args, &i, argument)
             if err != "" do return cli_error(err)
             number, ok := strconv.parse_int(value)
             if !ok || number < 1 do return cli_error("--lines must be a positive integer")
@@ -715,11 +701,8 @@ cli_error :: proc(message: string) -> int {
 }
 
 destroy_rule_violations :: proc(violations: [dynamic]validator.RuleViolation) {
-    for violation in violations {
-        delete(violation.id)
-        delete(violation.path)
-        delete(violation.message)
-    }
+    // Rule IDs and diagnostic text are static or temporary-allocator strings.
+    // Only the dynamic violation slice is owned by this result.
     delete(violations)
 }
 

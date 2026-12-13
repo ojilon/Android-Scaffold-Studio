@@ -14,11 +14,15 @@ Its boundaries are intentional:
 
 Run it with `cd web && pnpm install --frozen-lockfile && pnpm dev`. The Vite server binds to `0.0.0.0` and permits the proxied preview host.
 
-## Next browser milestone
+## Product direction and safe milestones
 
-A future local companion service can expose narrow operations—load/validate model, generate scaffold, build, enumerate adb devices, install/launch, and stream filtered logcat—without moving Android toolchain state into the browser. The frontend should display exact CLI diagnostics and retain import/export if the service is absent. Use relative same-origin endpoints when a local web proxy is involved; browser code must not depend on a developer's `localhost` service address.
+The full phases and acceptance gates are in [`docs/12-product-lifecycle.md`](12-product-lifecycle.md). In brief: improve the model editor/preview first, then expose CLI operations through a narrow local companion service, then add code editing and safe project import as separately tested capabilities.
 
-Before adding visual editing, define selection identity, nested tree operations, source locations, undo/redo, and what survives regeneration. Keep templates/generated files, app logic, and build configuration in separate panels/files.
+A future local companion service can expose typed operations—load/validate model, generate scaffold, build, enumerate adb devices, install/launch, and stream filtered logcat—without moving Android toolchain state into the browser. It must not be a generic shell proxy. Bind to loopback by default, constrain filesystem roots, validate all paths/options, require explicit consent for process/filesystem work, and display exact CLI diagnostics. Retain import/export and CLI usability if the service is absent. Use relative same-origin endpoints when a local web proxy is involved; do not hardcode a developer's `localhost` address in browser code.
+
+Before adding visual editing, define stable selection identity, nested tree operations, source locations, state transitions, undo/redo, generated-file diffs, and what survives regeneration. Keep model data, generated files, user logic, build configuration and imported/unmanaged files in separate ownership views. The preview should identify approximations and unsupported widgets; do not imply that it rendered Android pixels.
+
+Code editing should make user-owned Java/Odin easy to find without allowing routine regeneration to overwrite it. Existing-project import starts read-only; project roots must not be treated like newly generated output. The Odin-native desktop/window route is a separate host decision: `core:sys/windows` exposes Windows APIs but does not itself run HTML/CSS/TypeScript or provide a cross-platform editor.
 
 ## Odin-owned window/UI
 

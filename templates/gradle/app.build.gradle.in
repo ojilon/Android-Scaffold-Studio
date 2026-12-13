@@ -22,7 +22,8 @@ android {
 
     sourceSets {
         main {
-            assets.srcDirs = ['src/main/assets', '../assets']
+            // Model asset sources are preserved under ../assets, but only their mapped app/src/main/assets copies are packaged.
+            assets.srcDirs = ['src/main/assets']
             res.srcDirs = ['src/main/res', '../resources/res']
             java.srcDirs = ['src/main/java']
             jniLibs.srcDirs = ['src/main/lib']

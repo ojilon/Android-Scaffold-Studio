@@ -20,7 +20,7 @@ This project deliberately consumes the bindings in the Odin checkout rather than
 - `vendor:android/java`: generated Java API wrappers, Java references/arrays/exceptions, proxy support, and `OdinActivity` integration.
 - `vendor:android/aaudio`, `camera`, `binder`, `jnigraphics`, `media`, `neuralnetworks`, `openmaxal`, and others: domain-specific Android APIs. Import a package only when app behavior needs it; do not mirror it in Scaffold Studio.
 
-The code generator emits only the minimal glue needed by the selected runtime. API additions should be justified by a project feature and documented with the correct upstream package.
+The code generator emits only the minimal glue needed by the selected runtime. API additions should be justified by a project feature and documented with the correct upstream package. [`docs/11-reference-catalog-and-reuse-plan.md`](11-reference-catalog-and-reuse-plan.md) maps Odin Android, terminal, testing, language-tooling, Windows, raylib and Vulkan sources to possible Studio uses and explicitly separates references from implemented features.
 
 ## Build and adb boundaries
 
