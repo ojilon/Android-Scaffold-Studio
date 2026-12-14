@@ -1,13 +1,14 @@
 # Project status
 
-**Status (2026-12-14):** the CLI and all four practical APK packaging checks (Java/XML Gradle, JNI Gradle, NativeActivity Gradle, and NativeActivity `odin bundle`) completed on the supplied Windows toolchain. APKs were not installed or launched: `adb devices` reported no connected device. The GUI/import/report/release phases remain planned, not implemented.
+**Status (2026-12-14):** all four APK packaging checks completed on the supplied Windows toolchain. Java/XML and JNI apps installed/launched on the TECNO KD7; a JNI action returned its expected JSON result. NativeActivity `odin bundle` launched, rendered its native window, handled touch, and exited on Back. The NativeActivity Gradle variant was installed and launch requested, but its final visual check is pending because the adb transport stopped responding. Phase 0 remains open for that runtime/logcat/combined-test confirmation. GUI/import/report/release work remains planned.
 
 ## Current implemented surface
 
 - Odin CLI commands: `validate`, `generate`, `build`, `install`, `run`, `logcat`, `test`, `config`, and `--version`.
 - JSON/JSON5 app model and V001–V013 validator for the three current runtimes: `java_xml`, `java_xml_odin_jni`, and `odin_native_activity`.
 - Template-backed Android manifest, layouts, Java screen base and Activity starters, JNI registration/bridge, Odin logic/NativeActivity starter and Gradle app files.
-- Generated/user-owned file tracking, project/user tool configuration, model-relative asset copy, Gradle/Odin build, APK output under the project `dist/` folder, and adb install/launch/logcat orchestration.
+- Generated/user-owned file tracking, project/user tool configuration, model-relative asset copy, Gradle/Odin build, APK output under the project `dist/` folder, and adb install/launch/logcat orchestration. Gradle is offline by default; `--online` and `--refresh-dependencies` explicitly permit downloads.
+- `tools/warm-gradle-cache.ps1` plus a dependency-only fixture for AGP/plugins and pinned AndroidX/Material/test/Firebase/editor dependencies identified from the reference projects.
 - Browser-only HTML/CSS/TypeScript model editor/preview. It does not call the CLI or Android tools and is not the planned HTML/CSS-to-XML authoring loop.
 - Added source/template catalog, test explanation, staged lifecycle, CI/CD/release plan and roadmap links; see docs 11–14.
 
@@ -34,14 +35,18 @@ Checks actually performed:
 - Generation completed for each runtime. The `generate` argument parser was tested with builder/plugin options before and after `-o`; missing option values are tested.
 - `asstudio build <project> --offline` with local Gradle 9.9.3 built the Java/XML, Java/XML+Odin JNI, and NativeActivity Gradle projects. JNI and NativeActivity shared libraries were compiled for `arm64-v8a` with NDK 30.
 - Default NativeActivity `odin_bundle` path built the Odin shared library and APK with `odin bundle android`.
-- Android package metadata was inspected with `aapt`; SHA-256 values for the generated debug APKs are below. All artifacts live under ignored `build/phase0-build/` and are not committed.
+- A plain `asstudio build <project>` invocation (no `--offline`) succeeded and printed Gradle's `--offline` flag, confirming offline-by-default behavior. `--refresh-dependencies --offline` exits with a clear conflict diagnostic.
+- Online `tools/warm-gradle-cache.ps1` completed, resolving 217 artifacts in the Android runtime classpath and 74 in the separate Wayer/WayDirect compatibility configuration (counts can overlap). `tools/warm-gradle-cache.ps1 -Offline` then completed successfully. These versions are based on Cooda's version catalog and explicit Wayer/WayDirect pins; no source code was copied. The configured `D:\Dev\.gradle` module cache currently contains 1,061 files / 502.2 MB, with 12.4 GB free on D:.
+- Phone: TECNO KD7, Android 10 / API 29, arm64-v8a, 720x1600. Java/XML installed and resumed `HomeActivity`; the UI hierarchy showed the `content` state and a runnable action. JNI installed/launched; tapping “Run Odin” wrote `{"status":0,"message":"handled by Odin"}` to the app cache and the process remained alive. NativeActivity via `odin bundle` launched `org.odin_lang.OdinActivity`, logged its startup message, rendered the expected center pixel (RGB 24,32,40), remained alive after touch, and exited after Back. No `FATAL EXCEPTION`/AndroidRuntime crash was found in the captured app logs.
+- The NativeActivity Gradle APK installed and launch was requested, but the adb transport stalled during the subsequent screenshot capture; its visual/runtime confirmation is pending. The Java/JNI/NativeActivity bundled artifacts were installed only for these tests; the NativeActivity Gradle and bundle APKs share the same debug signing certificate.
+- Android package metadata was inspected with `aapt`; SHA-256 values for the rebuilt debug APKs are below. All artifacts live under ignored `build/phase0-build/` and are not committed.
 
 | Runtime/build | APK path (relative to repo) | SHA-256 |
 |---|---|---|
-| Java/XML + Gradle | `build/phase0-build/java-xml/dist/hello-debug.apk` | `201FF65E3DC6510B54A6B0E029ED97E9266C99B160CA03AE18A6910D9F8CC711` |
-| Java/XML + Odin JNI + Gradle | `build/phase0-build/java-xml-odin-jni/dist/actions-debug.apk` | `CCCD0B55BFD37F2716D7220E5236652CCD375DEA3B2043E620E5A5EB34382D0C` |
-| Odin NativeActivity + Gradle | `build/phase0-build/odin-native-activity/dist/window-debug.apk` | `0F89756A32817C7E64535D589DB2DB5ABEDCA5344F6382990E0853C10655F116` |
-| Odin NativeActivity + `odin bundle` | `build/phase0-build/odin-native-bundle/dist/window-debug.apk` | `4E0C02A7036C190A2EF73CE9C607456D4F19C11873FB258A6A096D89CBAA1DA6` |
+| Java/XML + Gradle | `build/phase0-build/java-xml/dist/hello-debug.apk` | `B58207441FAD7E450AF147CBBD354B87B3F274DE21A012E8BE1B2FAF8B54CD94` |
+| Java/XML + Odin JNI + Gradle | `build/phase0-build/java-xml-odin-jni/dist/actions-debug.apk` | `07602464A94A4A94EF1504485B9D9EC92CBF64C8129433454443CE1A8952B797` |
+| Odin NativeActivity + Gradle | `build/phase0-build/odin-native-activity/dist/window-debug.apk` | `EACC87E044BB764FBDFD5C0D4E0FE3DD317F1E4603ED741A9765ED21F021F770` |
+| Odin NativeActivity + `odin bundle` | `build/phase0-build/odin-native-bundle/dist/window-debug.apk` | `174083CDB649B4A7862624274559C28F9B85F0B8CD99C0F5996233FC5DA3C3F9` |
 
 The generated default was changed from AGP 9.3.2 to 9.2.1 because 9.3.2 was not present in the configured local cache; an offline build with 9.3.2 correctly failed before compilation. AGP 9.2.1 is the cached version that was actually verified. This is separate from the Gradle executable version.
 
@@ -53,11 +58,14 @@ The generated default was changed from AGP 9.3.2 to 9.2.1 because 9.3.2 was not 
 - Odin `fmt` interpreted literal Java braces in generated `Activity`/state methods as format placeholders. Those blocks now assemble literal text safely, with regression checks against `%!(...)` markers.
 - Gradle packaged model assets twice (mapped app assets plus the preserved source folder); the Android source set now packages only mapped `app/src/main/assets` files.
 - The Java-led JNI callback had no Odin runtime context when called by Java; the generated JNI entry now initializes the default context and clears its temporary allocator after dispatch.
+- Generated screens with declared states initially selected the first state (`loading`) and remained stuck there. Codegen now starts in `content`; a generated-Java regression assertion covers this.
+- `install`, `run`, and `logcat` freed resolved package/APK strings at the end of an inner conditional before the adb call. Their lifetimes now extend through the operation; default APK install and package-filtered logcat were exercised on-device.
+- Gradle asset source sets duplicated model assets by packaging both preserved source copies and mapped Android copies; only mapped assets are now packaged.
 - Generated-code and validator temporary-string ownership was corrected so the current Odin tests complete without memory tracking warnings.
 
 ## Not yet verified / known limitations
 
-- **No device/emulator is connected.** Install, launch, JNI action invocation, NativeActivity rendering/input, runtime permissions, logcat behavior and real-device UI remain unverified. Connect a device and authorize adb before this gate can close.
+- Device runtime verification is partial. Java/XML and JNI interaction plus NativeActivity `odin bundle` drawing/input/back were checked on the TECNO KD7/API 29. The NativeActivity Gradle variant's screenshot/visual run and the integrated `asstudio test` loop are still pending after the adb transport stalled; reconnect/authorize adb and rerun those checks.
 - The JNI result file is still not consumed/displayed by Java; this remains a starter bridge rather than a complete asynchronous result contract.
 - APK build success is established only for the recorded toolchain, sample models, AGP 9.2.1 and `arm64-v8a`; other ABIs and API/device combinations are untested.
 - The current `asstudio test` command is build/install/launch/logcat orchestration, not a UX scenario or visual assertion framework.
@@ -74,7 +82,7 @@ The generated default was changed from AGP 9.3.2 to 9.2.1 because 9.3.2 was not 
 
 ## Phase 0 next gate
 
-1. Connect and authorize an Android device or emulator; record `adb devices -l`, Android API, ABI and model.
-2. Install each of the three runtime APK paths (the NativeActivity Gradle and bundle outputs can be treated as one runtime comparison), launch, exercise the generated screen/action/window, and capture filtered logcat.
-3. Test the default `asstudio test` flow with exact APK/device selection; record build/install/launch/log outcomes and any JNI/NativeActivity runtime issues.
-4. Review the current CLI diagnostics and then pause for owner approval before beginning Phase 1.
+1. Re-establish the adb transport (the last `adb devices`/screenshot command stalled); confirm serial, API, ABI and foreground Activity.
+2. Verify the NativeActivity Gradle APK visibly draws on the device and compare it with the already verified `odin bundle` path.
+3. Run `asstudio test` with `--no-build` or a selected builder as appropriate, capture bounded filtered logs, and confirm the CLI's default APK path/install behavior against all three package IDs.
+4. Save updated APK hashes/runtime observations, record any remaining limitations, and pause for owner approval before beginning Phase 1.

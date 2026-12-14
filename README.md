@@ -20,7 +20,7 @@ The Studio CLI release uses SemVer (`asstudio --version`, initially `0.1.0`), in
 
 ## Quick start
 
-Requires a compatible Odin compiler. Gradle-based APKs also need a JDK, Android SDK, and Gradle (or a project Gradle wrapper). Odin runtimes additionally need the Android NDK. The CLI streams Gradle/Odin/adb output to the terminal; it does not download SDK components.
+Requires a compatible Odin compiler. Gradle-based APKs also need a JDK, Android SDK, and the configured local Gradle 9.9.3 installation. Odin runtimes additionally need Android NDK 30 (API 29+). Gradle builds use the local dependency cache in offline mode by default; pass `--online` or `--refresh-dependencies` to explicitly allow downloads. To prewarm the pinned local Gradle cache from the reference projects, run `tools\warm-gradle-cache.ps1` while online; see [the cache and release plan](docs/14-ci-cd-and-release-plan.md). The CLI does not download SDK components.
 
 ```sh
 # Build the CLI from the repository root

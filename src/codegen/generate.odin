@@ -409,7 +409,8 @@ import android.widget.TextView;`
     defer strings.builder_destroy(&state_api)
     initial_state := ""
     if len(screen.states) > 0 {
-        initial_state = screen.states[0]
+        // Content is the safe initial screen; loading/error are explicit transitions.
+        initial_state = "content"
         strings.write_string(&state_api, `
     public void setState(String state) {
         switch (state) {

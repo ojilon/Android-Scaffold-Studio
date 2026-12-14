@@ -53,7 +53,7 @@ The project model is modular: root `model.json` is the project/runtime/navigatio
 - Keep JSON/JSON5 as the portable source contract, with schema versioning and useful validator errors.
 - Make the three existing runtimes honest and reproducible; use the configured local Gradle 9.9.3 and Android NDK 30, record exact compiler/SDK/JDK/AGP/ABI versions, and report mismatches rather than selecting a different toolchain silently.
 - Make Gradle build the prioritized APK path. Default APK output to a clear project `dist/` location, print and record the absolute artifact path, variant, package ID and checksum; install must name the exact artifact or resolve it through an explicit project setting.
-- Reuse local Gradle distribution/dependency caches by default; expose `--offline` as a deterministic no-network option and report missing cached artifacts without automatically downloading Gradle or SDK components.
+- Reuse the configured local Gradle 9.9.3 installation and dependency cache. Gradle builds are offline by default; `--online` explicitly allows dependency downloads, while `--refresh-dependencies` is an explicit online operation. Report cache misses clearly and never download Gradle or SDK components automatically.
 - Build each sample; install/launch on a named emulator/device; verify a representative UI and NativeActivity/JNI log path.
 - Add generated-project integration tests: generate twice, edit user-owned Activity/Odin logic/config/README, change model, verify preservation and stale generated-file cleanup.
 - Finish JNI result/error/thread/lifecycle contract before claiming general Java↔Odin data exchange.

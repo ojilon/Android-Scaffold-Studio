@@ -23,9 +23,27 @@ For the current Windows workflow:
 - Prefer the configured local Gradle 9.9.3 executable and the existing Gradle dependency cache. Do not silently use a project wrapper that downloads a different Gradle distribution; wrapper use should be an explicit, visible project choice with its version printed.
 - Prefer installed Android SDK platform/build-tools and NDK 30. Odin Android shared libraries and NativeActivity builds must use the NDK expected by the pinned Odin compiler; record `ODIN_ANDROID_NDK` and ABI targets.
 - Do not automatically install SDK/NDK/Gradle or refresh dependencies during a normal build.
-- Offer deterministic offline mode (`--offline`) and explain that it fails if a required plugin/artifact is absent from the local cache. Cache-first is the default policy; network fallback should be explicit, not hidden.
+- Run Gradle in offline mode by default, using the existing local dependency cache. `--online` is an explicit opt-in when a dependency must be downloaded; `--refresh-dependencies` is also an explicit online operation and conflicts with `--offline`. Missing cached artifacts must produce a clear error rather than a hidden network download.
 - Print the executable, complete argument vector, working directory, selected toolchain profile, build variant, and whether offline mode is active.
 - Write APKs to a documented project-local path such as `dist/<app>-<variant>.apk`, print the absolute path and checksum, and record those fields in the build report. The install step must consume that exact path or a clearly selected configured artifact—never guess the most recently modified APK.
+
+### Prewarm the local Gradle cache
+
+While online, run the checked-in dependency-only warm-up fixture:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\warm-gradle-cache.ps1
+```
+
+It requires the configured Gradle 9.9.3 executable and resolves AGP 9.2.1 plus its plugin family, the current generator's AndroidX/Material baseline, Wayer/WayDirect's older View/test versions, and the versions listed in Cooda's `gradle/libs.versions.toml` (Firebase, navigation/storage, Java utilities, editor/LSP and test artifacts). The fixture uses Google Maven, Maven Central, JitPack and Eclipse's release repository where those dependencies require them. It downloads dependency/plugin artifacts into `GRADLE_USER_HOME`; it does not edit those project checkouts, run their builds, install Android SDK packages, or copy third-party source into this repository.
+
+After a successful online warm-up, verify the cache without network access:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\warm-gradle-cache.ps1 -Offline
+```
+
+The warm-up manifest is an explicit, reviewable list rather than a promise to prefetch arbitrary future dependencies. Add entries with their upstream/project provenance and license review when a recipe or importer actually adopts them.
 
 CI may use an isolated runner cache, but it must pin tool versions and cache keys and must not imply that a developer's local cache was used. A cold-cache CI run may need an explicit dependency-download preparation step; subsequent offline verification should be a separate recorded job where practical.
 

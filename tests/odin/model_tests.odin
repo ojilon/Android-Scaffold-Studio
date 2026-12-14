@@ -132,7 +132,10 @@ test_codegen_emits_gradle_and_xml_scaffold :: proc(t: ^testing.T) {
             testing.expect(t, !strings.contains(file.content, "package=\"org.example.hello\""), "Gradle manifest should take its namespace from app/build.gradle")
         }
         if file.path == "app/src/main/res/layout/home.xml" do found_layout = true
-        if strings.has_suffix(file.path, "/HomeScreenBase.java") do found_screen_base = true
+        if strings.has_suffix(file.path, "/HomeScreenBase.java") {
+            found_screen_base = true
+            testing.expect(t, strings.contains(file.content, `setState("content");`), "screens with states should start in content, not remain stuck loading")
+        }
         if file.path == "app/build.gradle" do found_gradle = true
         if strings.has_suffix(file.path, "/HomeActivity.java") && file.user_owned do found_user_activity = true
     }

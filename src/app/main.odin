@@ -85,7 +85,7 @@ print_help :: proc() {
     fmt.println("  asstudio config show | set <key> <path>")
     fmt.println("  asstudio --help | --version")
     fmt.println()
-    fmt.println("Build options: --gradle-task <task> --gradle-arg <arg> --offline --stacktrace --refresh-dependencies")
+    fmt.println("Build options: --gradle-task <task> --gradle-arg <arg> [--offline|--online] --stacktrace --refresh-dependencies (offline by default)")
     fmt.println("ADB options:   --adb <path> --adb-arg <arg> --device <serial> --filter <tag:priority>")
     fmt.println("Config keys: sdk | ndk | build_tools | platform | java_home | odin | gradle | adb | templates")
     fmt.printf("Config file: %s\n", core.config_path())
@@ -176,6 +176,7 @@ do_generate :: proc(args: []string) -> int {
 do_build :: proc(args: []string) -> int {
     project_dir := ""
     build_options: BuildOptions
+    build_options.offline = true
     android_options: AndroidToolsOptions
     install_after := false
     launch_after := false
@@ -224,10 +225,13 @@ do_build :: proc(args: []string) -> int {
             append(&android_options.args, value)
         } else if argument == "--offline" {
             build_options.offline = true
+        } else if argument == "--online" {
+            build_options.offline = false
         } else if argument == "--stacktrace" {
             build_options.stacktrace = true
         } else if argument == "--refresh-dependencies" {
             build_options.refresh = true
+            build_options.offline = false
         } else if argument == "--install" {
             install_after = true
         } else if argument == "--launch" {
@@ -241,6 +245,9 @@ do_build :: proc(args: []string) -> int {
             return cli_error(fmt.tprintf("unexpected argument %s", argument))
         }
         i += 1
+    }
+    if build_options.refresh && build_options.offline {
+        return cli_error("--refresh-dependencies conflicts with --offline; use --online to refresh cached dependencies")
     }
     if project_dir == "" {
         fmt.eprintln("usage: asstudio build <project-dir> [--builder ...] [--variant ...] [--apk <path>]")
@@ -276,7 +283,11 @@ do_build :: proc(args: []string) -> int {
 do_install :: proc(args: []string) -> int {
     project_dir := ""
     options: AndroidToolsOptions
+    resolved_package_id := ""
+    resolved_apk_path := ""
     defer destroy_android_options(&options)
+    defer delete(resolved_package_id)
+    defer delete(resolved_apk_path)
     i := 0
     for i < len(args) {
         argument := args[i]
@@ -310,15 +321,15 @@ do_install :: proc(args: []string) -> int {
         return 2
     }
     if options.apk_path == "" {
-        package_id, apk_path, err, ok := project_defaults(project_dir)
-        if !ok {
-            fmt.eprintf("%s\n", err)
+        defaults_err: string
+        defaults_ok: bool
+        resolved_package_id, resolved_apk_path, defaults_err, defaults_ok = project_defaults(project_dir)
+        if !defaults_ok {
+            fmt.eprintf("%s\n", defaults_err)
             return 1
         }
-        options.application_id = package_id
-        options.apk_path = apk_path
-        defer delete(package_id)
-        defer delete(apk_path)
+        options.application_id = resolved_package_id
+        options.apk_path = resolved_apk_path
     }
     if err := install_apk(project_dir, options); err != "" {
         fmt.eprintf("%s\n", err)
@@ -330,7 +341,11 @@ do_install :: proc(args: []string) -> int {
 do_run :: proc(args: []string) -> int {
     project_dir := ""
     options: AndroidToolsOptions
+    resolved_package_id := ""
+    resolved_apk_path := ""
     defer destroy_android_options(&options)
+    defer delete(resolved_package_id)
+    defer delete(resolved_apk_path)
     i := 0
     for i < len(args) {
         argument := args[i]
@@ -372,13 +387,14 @@ do_run :: proc(args: []string) -> int {
             fmt.eprintln("usage: asstudio run <project-dir> [--package <id>]")
             return 2
         }
-        package_id, _, err, ok := project_defaults(project_dir)
-        if !ok {
-            fmt.eprintf("%s\n", err)
+        defaults_err: string
+        defaults_ok: bool
+        resolved_package_id, resolved_apk_path, defaults_err, defaults_ok = project_defaults(project_dir)
+        if !defaults_ok {
+            fmt.eprintf("%s\n", defaults_err)
             return 1
         }
-        options.application_id = package_id
-        defer delete(package_id)
+        options.application_id = resolved_package_id
     }
     if err := launch_app(options); err != "" {
         fmt.eprintf("%s\n", err)
@@ -390,8 +406,12 @@ do_run :: proc(args: []string) -> int {
 do_logcat :: proc(args: []string) -> int {
     project_dir := ""
     options: AndroidToolsOptions
+    resolved_package_id := ""
+    resolved_apk_path := ""
     options.follow = true
     defer destroy_android_options(&options)
+    defer delete(resolved_package_id)
+    defer delete(resolved_apk_path)
     i := 0
     for i < len(args) {
         argument := args[i]
@@ -437,13 +457,14 @@ do_logcat :: proc(args: []string) -> int {
         i += 1
     }
     if options.application_id == "" && project_dir != "" {
-        package_id, _, err, ok := project_defaults(project_dir)
-        if !ok {
-            fmt.eprintf("%s\n", err)
+        defaults_err: string
+        defaults_ok: bool
+        resolved_package_id, resolved_apk_path, defaults_err, defaults_ok = project_defaults(project_dir)
+        if !defaults_ok {
+            fmt.eprintf("%s\n", defaults_err)
             return 1
         }
-        options.application_id = package_id
-        defer delete(package_id)
+        options.application_id = resolved_package_id
     }
     if options.application_id == "" && len(options.filters) == 0 {
         fmt.eprintln("logcat needs a project directory, --package, or at least one --filter")
@@ -459,6 +480,7 @@ do_logcat :: proc(args: []string) -> int {
 do_test :: proc(args: []string) -> int {
     project_dir := ""
     build_options: BuildOptions
+    build_options.offline = true
     android_options: AndroidToolsOptions
     android_options.follow = true
     build_first := true
@@ -531,10 +553,13 @@ do_test :: proc(args: []string) -> int {
             android_options.lines = number
         } else if argument == "--offline" {
             build_options.offline = true
+        } else if argument == "--online" {
+            build_options.offline = false
         } else if argument == "--stacktrace" {
             build_options.stacktrace = true
         } else if argument == "--refresh-dependencies" {
             build_options.refresh = true
+            build_options.offline = false
         } else if strings.has_prefix(argument, "-") {
             return cli_error(fmt.tprintf("unknown test option %s", argument))
         } else if project_dir == "" {
@@ -543,6 +568,9 @@ do_test :: proc(args: []string) -> int {
             return cli_error(fmt.tprintf("unexpected argument %s", argument))
         }
         i += 1
+    }
+    if build_options.refresh && build_options.offline {
+        return cli_error("--refresh-dependencies conflicts with --offline; use --online to refresh cached dependencies")
     }
     if project_dir == "" {
         fmt.eprintln("usage: asstudio test <project-dir> [--no-build] [--no-install] [--no-launch] [--no-logcat]")
