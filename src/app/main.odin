@@ -5,6 +5,7 @@ import "../parser"
 import "../term"
 import "../validator"
 import "core:fmt"
+import "core:io"
 import "core:os"
 import "core:path/filepath"
 import "core:strconv"
@@ -26,6 +27,13 @@ main :: proc() {
     if parse_err != "" {
         term.console_write_error_line(&console, parse_err)
         code = 2
+    } else if len(parsed.args) == 0 {
+        if console.tty {
+            code = run_shell(&console)
+        } else {
+            do_help(&console)
+            code = 2
+        }
     } else {
         code = dispatch_cli(parsed.args[:], &console, parsed.options.trace)
     }
@@ -33,6 +41,34 @@ main :: proc() {
     term.console_destroy(&console)
     term.destroy_parsed_args(&parsed)
     os.exit(code)
+}
+
+// shell_dispatch adapts dispatch_cli to the Dashboard's Command_Dispatch
+// signature. Tracing is not available from the interactive shell in the first
+// slice.
+shell_dispatch :: proc(args: []string, console: ^term.Console) -> int {
+    return dispatch_cli(args, console, false)
+}
+
+// run_shell opens the line-oriented terminal workspace. It reads from stdin
+// and writes to the console until the user types exit/quit or stdin reaches EOF.
+run_shell :: proc(console: ^term.Console) -> int {
+    reader := os.to_reader(os.stdin)
+    input: term.Input
+    if !term.input_init(&input, reader) {
+        term.console_write_error_line(console, "could not initialize terminal input")
+        return 1
+    }
+    defer term.input_destroy(&input)
+
+    dashboard: term.Dashboard
+    if !term.dashboard_init(&dashboard, console, &input, shell_dispatch) {
+        term.console_write_error_line(console, "could not initialize terminal workspace")
+        return 1
+    }
+    defer term.dashboard_destroy(&dashboard)
+
+    return term.dashboard_run(&dashboard)
 }
 
 dispatch_cli :: proc(args: []string, console: ^term.Console, trace: bool) -> int {
