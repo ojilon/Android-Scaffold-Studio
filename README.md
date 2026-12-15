@@ -44,6 +44,65 @@ odin build src/app -out:build/asstudio -collection:src=src
 
 The Windows build command is `tools\build-cli.bat`; on macOS/Linux use `tools/build-cli.sh`.
 
+## Command mode vs interactive shell
+
+The CLI has two modes that share the same `src/term` report renderer:
+
+### Command mode (`asstudio <command> [args]`)
+
+One-shot execution for scripts and CI. Run a command, get a width-aware run report, exit:
+
+```sh
+./build/asstudio validate samples/hello.json
+./build/asstudio generate samples/hello.json -o generated/hello
+./build/asstudio config show
+./build/asstudio --version
+```
+
+Non-TTY output is plain text with no ANSI styling (CI-safe). Use `--plain`, `--no-color`, `--width`, `--height`, or `--trace` as needed.
+
+### Interactive shell mode (`asstudio` on a TTY, or `asstudio shell`)
+
+Run `./build/asstudio` with no arguments on a real terminal (TTY), or `./build/asstudio shell` from anywhere, to open the line-oriented workspace:
+
+```
+Android Scaffold Studio — interactive terminal workspace
+Type help for available commands, or exit to quit.
+
+asstudio> _
+```
+
+At the `asstudio> ` prompt, type commands without the `./build/asstudio` prefix:
+
+| Shell command | What it does |
+|---------------|--------------|
+| `help` | Show the full help screen. |
+| `version` | Print the Studio version. |
+| `validate <model.json\|project-dir>` | Validate a model. |
+| `generate <model.json> -o <dir>` | Scaffold a project. |
+| `config show` | Show resolved tool paths. |
+| `config set <key> <path>` | Set a tool path. |
+| `exit` / `quit` | Leave the shell. |
+
+Relative paths in the shell resolve from your current working directory, same as command mode.
+
+### Screenshot states for documentation
+
+The following CLI states can be captured for README screenshots. Commands are run from the repository root after `odin build src/app -out:build/asstudio -collection:src=src`:
+
+| State | Command | Suggested path |
+|-------|---------|----------------|
+| Opening the shell | `./build/asstudio shell` | `docs/screenshots/shell-opened.png` |
+| Version | `./build/asstudio --version` | `docs/screenshots/version.png` |
+| Config show | `./build/asstudio config show` | `docs/screenshots/config-show.png` |
+| Validate success | `./build/asstudio validate samples/hello.json` | `docs/screenshots/validate-success.png` |
+| Generate report | `./build/asstudio generate samples/hello.json -o generated/hello` | `docs/screenshots/generate-report.png` |
+
+You can run these commands in the shell (without the `./build/asstudio` prefix) or in command mode — the rendered report is identical.
+
+> **Note on paths in docs:** The `config show` screenshot will display your local tool paths (SDK, NDK, JDK, Gradle, Odin, adb). These are environment-specific and expected; only `.env` files or committed secrets are risky to share. Local absolute paths in documentation are normal and not a secret leak.
+
+
 ## Configuration
 
 Tool configuration is optional when environment variables are set. Environment paths take precedence over the user config file:
@@ -64,41 +123,75 @@ Each generated project has an optional `asstudio.project.json` controlling `buil
 
 ## Model and generated/user-owned split
 
-A minimal model looks like this:
+### Writing a model.json
 
-```json
-{
-  "schemaVersion": 1,
-  "app": {
-    "name": "Hello",
-    "package": "com.example.hello",
-    "runtime": "java_xml",
-    "versionCode": 1,
-    "versionName": "1.0",
-    "minSdk": 26,
-    "targetSdk": 34,
-    "compileSdk": 36
-  },
-  "screens": [{
-    "id": "home",
-    "states": ["loading", "content", "error"],
-    "layout": { "type": "column", "children": [
-      { "type": "text", "id": "title", "text": "Hello" },
-      { "type": "button", "id": "retry", "text": "Retry", "onClick": "retry" }
-    ] }
-  }]
-}
-```
+The model file (`model.json` or any JSON/JSON5 name you choose) is the project contract. It describes what app to build, what screens it has, and what assets to copy. The CLI reads it relative to your current working directory (relative paths like `samples/hello.json` work; absolute paths like `D:\apps\myapp\model.json` also work).
 
-The complete schema, asset mapping, defaults, and validation rules are in [docs/02-model-schema.md](docs/02-model-schema.md) and [docs/03-validator-rules.md](docs/03-validator-rules.md).
+The top-level structure has three keys:
 
-The generator separates reusable scaffold structure from handwritten logic:
+| Key | Purpose |
+|-----|---------|
+| `schemaVersion` | Model format version (currently `1`). Independent of Studio SemVer and Android `versionCode`. |
+| `app` | App identity and build settings (package, runtime, SDK versions, permissions, assets). |
+| `screens` | Array of screen definitions. Each entry is one Android screen/activity. |
 
-- Generated manifest, Gradle files, layouts, `*ScreenBase.java`, JNI registration, and configuration templates are refreshed on generation/build.
-- Existing user-owned `*Activity.java`, `native/logic.odin`, `native/main.odin`, `README.md`, and `asstudio.project.json` are preserved.
-- Keep app behavior in user-owned files or new files alongside them; do not hand-edit generated base files.
+#### The `app` object
 
-Generation tracks generated paths in `.asstudio/generated-files.txt` to remove stale generated structure when a model changes. Asset source files remain project data; model-declared resource copies are refreshed from their source paths.
+| Field | Required? | Example | Meaning |
+|-------|-----------|---------|---------|
+| `name` | yes | `"Tip Calculator"` | Human-readable app name. |
+| `package` | yes | `"com.example.tipcalc"` | Android package/applicationId (reverse-DNS format). |
+| `runtime` | yes | `"java_xml"` | Build approach: `java_xml`, `java_xml_odin_jni`, or `odin_native_activity`. |
+| `versionCode` | yes | `1` | Android versionCode (integer). |
+| `versionName` | yes | `"1.0.0"` | Android versionName (string). Note: `odin_bundle` hardcodes `1.0`/`1`; use `builder: "gradle"` for custom values. |
+| `minSdk` | yes | `26` | Minimum SDK. |
+| `targetSdk` | yes | `34` | Target SDK. |
+| `compileSdk` | yes | `36` | Compile SDK. |
+| `orientation` | no | `"portrait"` | `"portrait"`, `"landscape"`, `"unspecified"`, etc. |
+| `permissions` | no | `[]` | Android permission strings (must contain a dot, e.g. `"android.permission.READ_EXTERNAL_STORAGE"`). |
+| `iconSource` | no | `"assets/icon.png"` | Path to an app icon asset (relative to the model file). |
+| `assets` | no | `[{ "kind": "asset", "source": "assets/welcome.txt" }]` | Asset files to copy into the generated project. Each entry has `kind` (`"asset"`) and `source` (path relative to the model file). |
+
+#### The `screens` array (what indicates a screen)
+
+Each element of `screens` is one screen. A screen is identified by:
+
+| Field | Required? | Example | Meaning |
+|-------|-----------|---------|---------|
+| `id` | yes | `"home"` | Stable screen ID. Must match `[a-z][a-z0-9_]*` (lowercase, digits, underscores, starting with a letter). |
+| `states` | yes | `["loading", "content", "error"]` | UI states the screen can be in. Must include `"content"`. |
+| `layout` | yes | `{ "type": "column", ... }` | Layout tree. Root widget type (`column`, `row`, `text`, `button`, `input`, `image`, `spacer`) plus `children` for containers. |
+
+Each widget in `layout.children` needs:
+- `type`: widget kind (`text`, `button`, `input`, `image`, `spacer`, `column`, `row`)
+- `id`: widget ID (same `[a-z][a-z0-9_]*` rule)
+- `text`: label text (for `text`, `button`)
+- `onClick`: action name (for `button`, wired to generated Java/Odin logic)
+
+#### Where model.json is written
+
+You author `model.json` yourself — the CLI does not create it for you. It lives wherever you put it (commonly at your project root or in `samples/`). When you run `generate`, the CLI:
+
+1. Reads `model.json` from the path you give it.
+2. Validates it against the rules in `docs/03-validator-rules.md`.
+3. Copies `model.json` into the output project directory (e.g. `generated/hello/model.json`).
+4. Generates Android scaffold files around it (manifest, layouts, Java/Odin starters, Gradle files).
+5. Copies any declared `assets` from their source paths (relative to `model.json`) into the generated project.
+
+Generated files are tracked in `<output>/.asstudio/generated-files.txt` so stale files can be removed on regeneration. User-owned files (`*Activity.java`, `native/logic.odin`, `native/main.odin`, `README.md`, `asstudio.project.json`) are preserved and never overwritten.
+
+### Example: three new apps
+
+Three new app ideas were added under `generated/new_apps/` (gitignored, not committed):
+
+| App | Model | Runtime | Purpose |
+|-----|-------|---------|---------|
+| Tip Calculator | `generated/new_apps/tipcalc/model.json` | `java_xml` | Bill + tip percentage calculator. |
+| File Hasher | `generated/new_apps/filehasher/model.json` | `java_xml_odin_jni` | SHA-256 file hashing via Odin JNI. |
+| Sketch Pad | `generated/new_apps/sketchpad/model.json` | `odin_native_activity` | NativeActivity drawing window. |
+
+All three were validated, generated, built, installed, and launched on a physical device (TECNO KD7, API 29) during this branch's testing — see `docs/STATUS.md` for APK hashes and device notes.
+
 
 ## Browser preview scaffold
 
