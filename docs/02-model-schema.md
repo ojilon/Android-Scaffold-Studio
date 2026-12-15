@@ -1,103 +1,88 @@
-# App Model v1 Schema
+# App model schema (version 1)
 
-`model.json` is the single source of truth. Generated XML, Java and the manifest
-are all derived from it; nothing is authored in the output.
+The CLI accepts JSON and JSON5. The loader defaults missing metadata for a small starter experience; validation is responsible for Android-specific constraints. Unknown/malformed values should be fixed in the source model rather than in generated output.
 
-## JSON Structure
+## Root
 
 ```json
 {
   "schemaVersion": 1,
-  "app": { "name": "Hello", "package": "com.oji.hello", "minSdk": 21 },
-  "screens": [{
-    "id": "home",
-    "states": ["loading", "content", "error"],
-    "layout": { "type": "column", "children": [
-      { "type": "text",   "id": "title", "text": "Hello" },
-      { "type": "button", "id": "retry", "text": "Retry", "onClick": "retry" }
-    ]}
-  }]
+  "app": { ... },
+  "screens": [ ... ]
 }
 ```
 
-`schemaVersion` and `screens` are required. Unknown keys are ignored on purpose,
-so an older tool can still load a newer model.
+`schemaVersion` currently accepts 1 and 2. An omitted version defaults to 1. The model loader is intentionally distinct from `asstudio.project.json`, which stores local build choices.
 
-## App
+## App fields
 
-| Field | Type | Rules |
+| Field | Type | Default / notes |
 |---|---|---|
-| `name` | string | non-empty (V004) |
-| `package` | string | valid dotted Java package, no keyword segments (V004) |
-| `minSdk` | int, default 21 | 21..35 (V007) |
+| `name` | string | Required; display label. |
+| `package` | string | Required Java/Android application ID, e.g. `com.example.hello`. |
+| `runtime` | string | `java_xml` by default; alternatives `java_xml_odin_jni`, `odin_native_activity`. |
+| `versionCode` | integer | 1; positive Android version code. |
+| `versionName` | string | `1.0`. |
+| `minSdk` | integer | 26 for Java/XML; 29 for Odin runtimes, which require API 29 or newer. |
+| `targetSdk` | integer | 34; must be at least `minSdk`. |
+| `compileSdk` | integer | 36; must be at least `targetSdk`. |
+| `icon` | string | Optional Android reference, e.g. `@mipmap/ic_launcher` or `@drawable/app_icon`. |
+| `iconSource` | string | Optional model-relative image file; copied as `ic_launcher.<ext>` to `resources/res/mipmap-hdpi/` and referenced as `@mipmap/ic_launcher` if `icon` is omitted. |
+| `orientation` | string | `unspecified` by default; currently accepts `portrait`, `landscape`, `sensor`, `fullSensor`, `user`, `behind`, and `nosensor`. |
+| `permissions` | string array | Empty by default; Android permission names. |
+| `assets` | asset array | Empty by default; each entry maps a model-relative source to app assets or Android resources. |
 
-## Screens
+### Assets
 
-| Field | Type | Notes |
-|---|---|---|
-| `id` | string | `[a-z][a-z0-9_]*`, unique; also the layout file name and the class-name stem (`home` -> `HomeScreenBase`, `HomeActivity`) |
-| `states` | array, optional | subset of `loading`, `content`, `error`; if present it must be non-empty and must include `content` (V006) |
-| `layout` | object | `type` is `column` or `row` |
-| `backend` | string, reserved | `"jni_json_bridge"` is parsed and ignored in v1 |
+```json
+"assets": [
+  { "kind": "asset", "source": "assets/data/catalog.json" },
+  { "kind": "resource", "source": "images/logo.png", "target": "resources/res/drawable-nodpi/logo.png" },
+  { "kind": "icon", "source": "assets/icons/launcher.png" }
+]
+```
 
-Every screen produces its own files; the **first screen in the array is the
-launcher activity**. No reordering logic exists, so the order is meaningful.
+`source` is relative to the directory containing the model file. It must use forward slashes and may not be absolute or contain `.`/`..` path segments. The CLI preserves the source path inside the generated project and copies it to the Android destination.
 
-## Widgets
+Default targets:
 
-`layout.children` and nested `children` hold widgets. Allowed `type` values in
-v1 (anything else is V003):
+- `asset` → `app/src/main/assets/<source-basename>`
+- `resource` → `resources/res/drawable-nodpi/<source-basename>`
+- `icon` → `resources/res/mipmap-hdpi/ic_launcher.<source-extension>`
 
-- `column` -> `<LinearLayout android:orientation="vertical">`
-- `row` -> `<LinearLayout android:orientation="horizontal">`
-- `text` -> `<TextView>`
-- `button` -> `<Button>`
-- `input` -> `<EditText>` (`text` becomes `android:hint`)
-- `image` -> `<ImageView>` (`text` becomes `android:contentDescription`)
-- `spacer` -> `<Space>`
+Explicit targets must remain under `app/src/main/assets/`, `resources/res/`, or `resources/res/mipmap-*` for the corresponding kind. NativeActivity projects using `odin_bundle` also stage model resources under `app/src/main/res/` because the upstream bundler consumes a single app directory.
 
-Common attributes:
+## Screens, states, and layout
 
-| Field | Meaning |
-|---|---|
-| `id` | Android resource id `[a-z][a-z0-9_]*`, unique per screen (V001/V008), not a Java keyword (V009) |
-| `width` / `height` | `match_parent`, `wrap_content`, or a literal such as `16dp`. Empty means: containers `match_parent` wide / `wrap_content` tall, everything else `wrap_content` |
-| `margin` | `android:layout_margin` (`16dp`, `8dp`, ...) |
-| `padding` | `android:padding` |
-| `text` | see the per-type mapping above |
-| `onClick` | handler name without the `on` prefix; `retry` -> `protected abstract void onRetry()`. Valid Java identifier, unique per screen after capitalisation (V002) |
+XML runtime screens are an ordered array; the first Activity is the launcher. Every screen has a lowercase `id`, optional `states`, and a root layout:
 
-Nesting is supported: a `row` inside a `column` inside a `column`, etc.
-
-## Screen States Convention
-
-A screen that declares `states` gets a `FrameLayout` root holding one wrapper
-`LinearLayout` per declared state:
-
-| State | Generated view |
-|---|---|
-| `loading` | centred `ProgressBar` |
-| `content` | the screen's own layout (its widgets) |
-| `error` | message `TextView` + `Retry` `Button` |
-
-The generated base class then contains:
-
-```java
-public void setState(String state) {
-    homeStateLoading.setVisibility("loading".equals(state) ? View.VISIBLE : View.GONE);
-    ...
+```json
+{
+  "id": "home",
+  "states": ["loading", "content", "error"],
+  "layout": { "type": "column", "children": [ ... ] }
 }
 ```
 
-`setState` always shows exactly one state, and `onCreate` calls it with the first
-declared state so a screen never opens in an undeclared state.
+Screen states are `loading`, `content`, and `error`. When `states` is present it must be non-empty and include `content`. NativeActivity mode uses `"screens": []`; its interface is authored in Odin and is not represented by XML screens.
 
-Naming is reserved and generated: the views are `<screen>_state_<state>`,
-`<screen>_state_error_message` and `<screen>_state_error_retry`; the Java fields
-are their camelCase equivalents (`homeStateError`). A model widget using one of
-those ids is rejected by V001. The error retry button shares the screen's
-`onRetry()` handler, so the generated retry and the developer's own retry button
-can never drift apart.
+Layout and container/widget `type` values supported by the starter generator are `column`, `row`, `text`, `button`, `input`, `image`, and `spacer`. Only `column` and `row` may have children.
 
-A screen without `states` gets a plain `LinearLayout` root and no `setState`
-method at all - no dead code.
+Widget fields:
+
+- `id`: optional unique lowercase resource/Java field name within its screen.
+- `width`, `height`: `match_parent`, `wrap_content`, or a non-negative `dp` value. Defaults are `wrap_content`; containers default to `match_parent` width.
+- `margin`, `padding`: optional non-negative `dp` values.
+- `text`: TextView/Button text, EditText hint, or ImageView content description.
+- `src`: optional drawable/mipmap resource reference for `image` widgets.
+- `onClick`: Java handler name without the `on` prefix; e.g. `"retry"` generates `onRetry()`.
+- `navigateTo`: existing screen ID; cannot be combined with `onClick` on the same widget.
+- `children`: nested `column`/`row` children.
+
+## Runtime constraints
+
+- `java_xml`: one or more XML screens; Java project built by Gradle.
+- `java_xml_odin_jni`: one or more XML screens; `minSdk >= 29`; requires NDK to build the Odin shared library; Gradle packages the JNI library.
+- `odin_native_activity`: no XML screens; `minSdk >= 29`; compiles an Odin NativeActivity library and uses `odin bundle android` by default. The current upstream bundler sets APK `minSdk` to 29, versionCode/versionName to `1`/`1.0`, and targetSdk to the newest installed Android platform; Studio rejects incompatible non-default min/version settings. Use `builder: "gradle"` when exact model SDK/version metadata or a higher minSdk must be honored.
+
+See `samples/hello.json`, `samples/odin-jni.json`, and `samples/native-activity.json` for examples of all three paths.

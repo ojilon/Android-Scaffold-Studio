@@ -1,20 +1,5 @@
-# Scaffolder Module
+# Scaffolding boundary
 
-Two jobs, both structs + free functions:
+The active output writer currently lives in `src/app/project_generation.odin`: it creates directories, writes generated files, preserves existing user-owned starters, records `.asstudio/generated-files.txt`, removes stale recorded generated files, copies the source model, and stages model-declared assets.
 
-1. **Template loading** - `include/scaffolder/Templates.h`:
-   `default_template_directory()` and `load_templates(dir)` read
-   `templates/xml/*.in`, `templates/java/*.in` and
-   `templates/android/AndroidManifest.xml.in` into a
-   `codegen::TemplateSet`. The default directory is recorded by CMake
-   (`scaffolder/Config.h`); `--templates` overrides it.
-2. **Writing the output tree** - `include/scaffolder/ProjectWriter.h`:
-   `write_output(output, dir)` writes every `codegen::GeneratedFile`, creating
-   directories as needed, and returns a `WriteReport` of what was `written` and
-   what was `skipped` because it is user-owned and already exists.
-
-The scaffolder never decides what a file contains (that is `codegen`), and
-`codegen` never touches the disk (that is this module).
-
-Phase 2 will add the full Gradle project skeleton here (directories, Gradle
-files, `res/values`, themes) using the same write path.
+`src/scaffolder/` is reserved for a future extraction of that filesystem policy from the CLI. Keep code generation about file contents and ownership metadata; keep the writer responsible for disk and overwrite behavior. See `docs/01-architecture.md` and `docs/04-codegen-and-templates.md`.

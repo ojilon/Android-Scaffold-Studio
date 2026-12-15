@@ -1,27 +1,16 @@
-// asstudio:generated v1 DO NOT EDIT
+// asstudio:generated v2 DO NOT EDIT
 package {{package}};
 
-import android.os.Bundle;
-import android.view.View;
 {{imports}}
-import androidx.appcompat.app.AppCompatActivity;
 
-public abstract class {{screen_class}}ScreenBase extends AppCompatActivity {
-{{fields}}
-
+public abstract class {{screen.class}}ScreenBase extends Activity {
+{{fields}}{{state.fields}}
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.{{screen_id}});
+        setContentView(R.layout.{{screen.id}});
 
-{{find_views}}
-{{click_listeners}}
-        setState("{{first_state}}");
-    }
+{{find.views}}{{state.find.views}}{{click.listeners}}{{state.initialization}}    }
 
-{{abstract_handlers}}
-
-    public void setState(String state) {
-{{set_state_body}}
-    }
+{{abstract.handlers}}{{state.api}}
 }

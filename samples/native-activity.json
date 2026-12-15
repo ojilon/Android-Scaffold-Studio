@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "name": "Odin Native Window",
+    "package": "com.oji.odin.window",
+    "runtime": "odin_native_activity",
+    "versionCode": 1,
+    "versionName": "1.0",
+    "minSdk": 29,
+    "targetSdk": 34,
+    "compileSdk": 36,
+    "orientation": "landscape",
+    "permissions": []
+  },
+  "screens": []
+}

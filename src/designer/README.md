@@ -1,8 +1,5 @@
-# designer (Phase 3)
+# Designer package status
 
-Empty placeholder for the ImGui editor shell: model tree, property panel, canvas
-preview, code view. It only edits `parser::AppModel` and re-runs
-validate/generate; it never owns state. See docs/07-ui-plan.md.
+Reserved for future screen-tree/property editing and model mutation helpers. No designer engine is implemented here. The basic browser prototype currently lives in `web/`; it is intentionally not a source of truth or a round-trip editor.
 
-Layering rule: nothing in `core`, `parser`, `validator`, `codegen` or `scaffolder`
-may depend on this folder.
+Keep design operations on the shared `parser.AppModel`, validate before generation, and preserve user-owned project logic. See `docs/07-ui-plan.md`.

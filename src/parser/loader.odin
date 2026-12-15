@@ -6,55 +6,61 @@ import "core:os"
 import "core:strings"
 
 LoadError :: struct {
-    path:    string,   // JSON path, e.g. "$.screens[0].id"
+    path:    string,
     message: string,
 }
 
 load_from_file :: proc(path: string) -> (AppModel, LoadError, bool) {
-    data, ok := os.read_entire_file(path, context.allocator)
-    if ok != nil {
-        return {}, LoadError{path = path, message = "could not read file"}, false
+    data, read_err := os.read_entire_file(path, context.allocator)
+    if read_err != nil {
+        return {}, LoadError{path = path, message = fmt.tprintf("could not read model: %v", read_err)}, false
     }
     defer delete(data)
     return load_from_bytes(data)
 }
 
 load_from_bytes :: proc(data: []byte) -> (AppModel, LoadError, bool) {
-    val, err := json.parse(data, .JSON5, true)
-    if err != nil {
-        return {}, LoadError{path = "$", message = fmt.tprintf("JSON parse error: %v", err)}, false
+    value, parse_err := json.parse(data, .JSON5, true)
+    if parse_err != nil {
+        return {}, LoadError{path = "$", message = fmt.tprintf("JSON parse error: %v", parse_err)}, false
     }
-    defer json.destroy_value(val)
+    defer json.destroy_value(value)
 
-    obj, is_obj := val.(json.Object)
-    if !is_obj {
-        return {}, LoadError{path = "$", message = "root must be an object"}, false
+    root, is_object := json_value_object(value)
+    if !is_object {
+        return {}, LoadError{path = "$", message = "model root must be an object"}, false
     }
 
     model: AppModel
     model.schema_version = 1
-
-    if sv, ok := obj["schemaVersion"]; ok {
-        if n, ok := sv.(json.Integer); ok {
-            model.schema_version = int(n)
+    model.app = load_app({})
+    if schema_value, found := root["schemaVersion"]; found {
+        if schema, ok := json_value_integer(schema_value); ok {
+            model.schema_version = int(schema)
         }
     }
 
-    if app_v, ok := obj["app"]; ok {
-        if app_obj, ok := app_v.(json.Object); ok {
-            model.app = load_app(app_obj)
+    if app_value, found := root["app"]; found {
+        if app_object, ok := json_value_object(app_value); ok {
+            destroy_app(&model.app)
+            model.app = load_app(app_object)
         }
     }
+    if model.app.runtime_mode == "" {
+        model.app.runtime_mode = strings.clone(RUNTIME_JAVA_XML)
+    }
 
-    if screens_v, ok := obj["screens"]; ok {
-        if arr, ok := screens_v.(json.Array); ok {
-            for i := 0; i < len(arr); i += 1 {
-                if s_obj, ok := arr[i].(json.Object); ok {
-                    screen, err := load_screen(s_obj, i)
-                    if err != nil {
-                        return {}, err^, false
-                    }
-                    append(&model.screens, screen)
+    if screens_value, found := root["screens"]; found {
+        if screens, ok := json_value_array(screens_value); ok {
+            for item, index in screens {
+                if screen_object, ok := json_value_object(item); ok {
+                    append(&model.screens, load_screen(screen_object))
+                } else {
+                    destroy_model(&model)
+                    return {}, LoadError{
+                        path = fmt.tprintf("$.screens[%d]", index),
+                        message = "screen entry must be an object",
+                    }, false
                 }
             }
         }
@@ -64,104 +70,201 @@ load_from_bytes :: proc(data: []byte) -> (AppModel, LoadError, bool) {
 }
 
 @(private)
-load_app :: proc(obj: json.Object) -> App {
-    a: App
-    a.min_sdk = 21
-    if v, ok := obj["name"]; ok {
-        if s, ok := v.(json.String); ok do a.name = strings.clone(s)
+load_app :: proc(object: json.Object) -> App {
+    app: App
+    app.runtime_mode = strings.clone(RUNTIME_JAVA_XML)
+    app.version_code = 1
+    app.version_name = strings.clone("1.0")
+    app.min_sdk = 26
+    app.target_sdk = 34
+    app.compile_sdk = 36
+    app.orientation = strings.clone("unspecified")
+
+    app.name = json_string(object, "name")
+    app.pckg = json_string(object, "package")
+    if runtime_mode := json_string(object, "runtime"); runtime_mode != "" {
+        delete(app.runtime_mode)
+        app.runtime_mode = runtime_mode
     }
-    if v, ok := obj["package"]; ok {
-        if s, ok := v.(json.String); ok do a.pckg = strings.clone(s)
+    if app.runtime_mode == RUNTIME_JAVA_XML_ODIN_JNI || app.runtime_mode == RUNTIME_ODIN_NATIVE {
+        app.min_sdk = 29
     }
-    if v, ok := obj["minSdk"]; ok {
-        if n, ok := v.(json.Integer); ok do a.min_sdk = int(n)
+    if version_name := json_string(object, "versionName"); version_name != "" {
+        delete(app.version_name)
+        app.version_name = version_name
     }
-    return a
+    if icon := json_string(object, "icon"); icon != "" {
+        app.icon = icon
+    }
+    if icon_source := json_string(object, "iconSource"); icon_source != "" {
+        app.icon_source = icon_source
+        if app.icon == "" do app.icon = strings.clone("@mipmap/ic_launcher")
+    }
+    if orientation := json_string(object, "orientation"); orientation != "" {
+        delete(app.orientation)
+        app.orientation = orientation
+    }
+
+    if value, found := object["versionCode"]; found {
+        if integer, ok := json_value_integer(value); ok do app.version_code = int(integer)
+    }
+    if value, found := object["minSdk"]; found {
+        if integer, ok := json_value_integer(value); ok do app.min_sdk = int(integer)
+    }
+    if value, found := object["targetSdk"]; found {
+        if integer, ok := json_value_integer(value); ok do app.target_sdk = int(integer)
+    }
+    if value, found := object["compileSdk"]; found {
+        if integer, ok := json_value_integer(value); ok do app.compile_sdk = int(integer)
+    }
+    if permissions_value, found := object["permissions"]; found {
+        if permissions, ok := json_value_array(permissions_value); ok {
+            for permission in permissions {
+                if text, ok := json_value_string(permission); ok {
+                    append(&app.permissions, strings.clone(text))
+                }
+            }
+        }
+    }
+    if assets_value, found := object["assets"]; found {
+        if assets, ok := json_value_array(assets_value); ok {
+            for asset_value in assets {
+                if asset_object, ok := json_value_object(asset_value); ok {
+                    asset: Asset
+                    asset.kind = json_string(asset_object, "kind")
+                    if asset.kind == "" do asset.kind = strings.clone("asset")
+                    asset.source = json_string(asset_object, "source")
+                    asset.target = json_string(asset_object, "target")
+                    append(&app.assets, asset)
+                }
+            }
+        }
+    }
+    if app.icon_source != "" {
+        append(&app.assets, Asset{
+            kind = strings.clone("icon"),
+            source = strings.clone(app.icon_source),
+        })
+    }
+    if app.icon == "" {
+        for asset in app.assets {
+            if asset.kind == "icon" {
+                app.icon = strings.clone("@mipmap/ic_launcher")
+                break
+            }
+        }
+    }
+    return app
 }
 
 @(private)
-load_screen :: proc(obj: json.Object, index: int) -> (Screen, ^LoadError) {
-    s: Screen
-    if v, ok := obj["id"]; ok {
-        if str, ok := v.(json.String); ok do s.id = strings.clone(str)
-    }
-    if v, ok := obj["backend"]; ok {
-        if str, ok := v.(json.String); ok do s.backend = strings.clone(str)
-    }
+load_screen :: proc(object: json.Object) -> Screen {
+    screen: Screen
+    screen.id = json_string(object, "id")
 
-    if states_v, ok := obj["states"]; ok {
-        s.states_declared = true
-        if arr, ok := states_v.(json.Array); ok {
-            for item in arr {
-                if str, ok := item.(json.String); ok {
-                    append(&s.states, strings.clone(str))
+    if states_value, found := object["states"]; found {
+        screen.states_declared = true
+        if states, ok := json_value_array(states_value); ok {
+            for state in states {
+                if text, ok := json_value_string(state); ok {
+                    append(&screen.states, strings.clone(text))
                 }
             }
         }
     }
 
-    if layout_v, ok := obj["layout"]; ok {
-        if l_obj, ok := layout_v.(json.Object); ok {
-            s.layout = load_layout(l_obj)
+    if layout_value, found := object["layout"]; found {
+        if layout_object, ok := json_value_object(layout_value); ok {
+            screen.layout = load_layout(layout_object)
         }
     }
-
-    return s, nil
+    return screen
 }
 
 @(private)
-load_layout :: proc(obj: json.Object) -> Layout {
-    l: Layout
-    if v, ok := obj["type"]; ok {
-        if s, ok := v.(json.String); ok do l.type = strings.clone(s)
-    }
-    if children_v, ok := obj["children"]; ok {
-        if arr, ok := children_v.(json.Array); ok {
-            for item in arr {
-                if c_obj, ok := item.(json.Object); ok {
-                    append(&l.children, load_widget(c_obj))
+load_layout :: proc(object: json.Object) -> Layout {
+    layout: Layout
+    layout.type = json_string(object, "type")
+    if children_value, found := object["children"]; found {
+        if children, ok := json_value_array(children_value); ok {
+            for child in children {
+                if child_object, ok := json_value_object(child); ok {
+                    append(&layout.children, load_widget(child_object))
                 }
             }
         }
     }
-    return l
+    return layout
 }
 
 @(private)
-load_widget :: proc(obj: json.Object) -> Widget {
-    w: Widget
-    if v, ok := obj["type"]; ok {
-        if s, ok := v.(json.String); ok do w.type = strings.clone(s)
-    }
-    if v, ok := obj["id"]; ok {
-        if s, ok := v.(json.String); ok do w.id = strings.clone(s)
-    }
-    if v, ok := obj["width"]; ok {
-        if s, ok := v.(json.String); ok do w.width = strings.clone(s)
-    }
-    if v, ok := obj["height"]; ok {
-        if s, ok := v.(json.String); ok do w.height = strings.clone(s)
-    }
-    if v, ok := obj["margin"]; ok {
-        if s, ok := v.(json.String); ok do w.margin = strings.clone(s)
-    }
-    if v, ok := obj["padding"]; ok {
-        if s, ok := v.(json.String); ok do w.padding = strings.clone(s)
-    }
-    if v, ok := obj["text"]; ok {
-        if s, ok := v.(json.String); ok do w.text = strings.clone(s)
-    }
-    if v, ok := obj["onClick"]; ok {
-        if s, ok := v.(json.String); ok do w.on_click = strings.clone(s)
-    }
-    if children_v, ok := obj["children"]; ok {
-        if arr, ok := children_v.(json.Array); ok {
-            for item in arr {
-                if c_obj, ok := item.(json.Object); ok {
-                    append(&w.children, load_widget(c_obj))
+load_widget :: proc(object: json.Object) -> Widget {
+    widget: Widget
+    widget.type = json_string(object, "type")
+    widget.id = json_string(object, "id")
+    widget.width = json_string(object, "width")
+    widget.height = json_string(object, "height")
+    widget.margin = json_string(object, "margin")
+    widget.padding = json_string(object, "padding")
+    widget.text = json_string(object, "text")
+    widget.src = json_string(object, "src")
+    widget.on_click = json_string(object, "onClick")
+    widget.navigate_to = json_string(object, "navigateTo")
+
+    if children_value, found := object["children"]; found {
+        if children, ok := json_value_array(children_value); ok {
+            for child in children {
+                if child_object, ok := json_value_object(child); ok {
+                    append(&widget.children, load_widget(child_object))
                 }
             }
         }
     }
-    return w
+    return widget
+}
+
+@(private)
+json_string :: proc(object: json.Object, key: string) -> string {
+    if value, found := object[key]; found {
+        if text, ok := json_value_string(value); ok {
+            return strings.clone(text)
+        }
+    }
+    return ""
+}
+
+@(private)
+json_value_object :: proc(value: json.Value) -> (json.Object, bool) {
+    #partial switch variant in value {
+    case json.Object:
+        return variant, true
+    }
+    return {}, false
+}
+
+@(private)
+json_value_array :: proc(value: json.Value) -> (json.Array, bool) {
+    #partial switch variant in value {
+    case json.Array:
+        return variant, true
+    }
+    return {}, false
+}
+
+@(private)
+json_value_integer :: proc(value: json.Value) -> (json.Integer, bool) {
+    #partial switch variant in value {
+    case json.Integer:
+        return variant, true
+    }
+    return 0, false
+}
+
+@(private)
+json_value_string :: proc(value: json.Value) -> (json.String, bool) {
+    #partial switch variant in value {
+    case json.String:
+        return variant, true
+    }
+    return "", false
 }

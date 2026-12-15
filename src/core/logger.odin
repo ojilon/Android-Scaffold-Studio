@@ -21,7 +21,8 @@ log :: proc(level: Level, format: string, args: ..any) {
     if level < current_level do return
     prefix := level_prefix(level)
     now := time.now()
-    ts := time.to_string_hms(now)
+    time_buffer: [time.MIN_HMS_LEN]u8
+    ts := time.to_string_hms(now, time_buffer[:])
     msg := fmt.tprintf(format, ..args)
     fmt.printf("[%s] %s %s\n", ts, prefix, msg)
 }

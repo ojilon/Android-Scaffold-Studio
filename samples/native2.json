@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "name": "Odin Window",
+    "package": "com.test.window",
+    "runtime": "odin_native_activity",
+    "versionCode": 1,
+    "versionName": "0.0.1",
+    "minSdk": 29,
+    "targetSdk": 34,
+    "compileSdk": 36,
+    "orientation": "portrait",
+    "permissions": []
+  },
+  "screens": []
+}

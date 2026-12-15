@@ -1,7 +1,6 @@
 package {{package}};
 
-// User-owned file: asstudio never overwrites it once it exists.
-// Handler bodies are yours; the base class is regenerated around them.
-public class {{screen_class}}Activity extends {{screen_class}}ScreenBase {
-{{handler_stubs}}
-}
+// User-owned file: asstudio creates this once and never overwrites it.
+// Keep handwritten app behavior here or in additional Java files beside it.
+public class {{screen.class}}Activity extends {{screen.class}}ScreenBase {
+{{handler.stubs}}}

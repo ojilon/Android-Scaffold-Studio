@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "name": "Odin Actions",
+    "package": "com.oji.odin.actions",
+    "runtime": "java_xml_odin_jni",
+    "versionCode": 1,
+    "versionName": "1.0",
+    "minSdk": 29,
+    "targetSdk": 34,
+    "compileSdk": 36,
+    "orientation": "portrait",
+    "permissions": []
+  },
+  "screens": [{
+    "id": "home",
+    "states": ["loading", "content", "error"],
+    "layout": {
+      "type": "column",
+      "children": [
+        { "type": "text", "id": "title", "text": "Odin handles the action" },
+        { "type": "button", "id": "run_action", "text": "Run Odin", "onClick": "runAction" }
+      ]
+    }
+  }]
+}

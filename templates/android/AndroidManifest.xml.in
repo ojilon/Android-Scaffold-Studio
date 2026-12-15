@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- asstudio:generated v1 DO NOT EDIT -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="{{app.package}}">
-
-    <application>
+<!-- asstudio:generated v2 DO NOT EDIT -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"{{manifest.package.attribute}}>
+{{manifest.permissions}}
+    <application
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme"{{application.attributes}}>
 {{manifest.activities}}
     </application>
-
 </manifest>

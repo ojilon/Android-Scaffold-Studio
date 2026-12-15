@@ -1,33 +1,7 @@
-# Codegen Module
+# Codegen package
 
-## Purpose
+`generate.odin` and `generate_gradle.odin` turn a validated model plus reusable templates into `GeneratedFile` records. Paths are project-relative; each record is marked generated or user-owned. Template rendering supports explicit placeholders; Odin code assembles loops/fragments and performs escaping for XML/Java/Groovy/JSON contexts.
 
-Turns an app model plus a template set into the **text** of every generated file.
+Codegen emits Android manifest/resources/layouts, generated Java screen bases, user-owned Activity starters, JNI/Odin starters, Gradle files, project config/docs, and asset placeholders. The app layer owns disk writes and overwrite policy. It preserves existing user-owned files and tracks generated paths.
 
-```cpp
-core::Result<GenerationOutput> generate(const parser::AppModel& model,
-                                        const TemplateSet& templates);
-```
-
-## Rules
-
-- **Pure.** No disk access, no globals, no logging. `generate` is a function of
-  its arguments, which is what makes `tests/test_codegen.cpp` a plain string
-  comparison against `docs/golden/hello/`.
-- **Structs only.** `TemplateSet`, `GeneratedFile`, `GenerationOutput`, plus free
-  functions. No classes.
-- **Templates own the skeleton.** `templates/xml/layout*.xml.in`,
-  `templates/java/*.java.in`, `templates/android/AndroidManifest.xml.in`.
-  Placeholders are `{{dotted.path}}`; loops and fragments are rendered in C++ and
-  passed in as strings.
-- **User-owned files are marked, not written here.** `GeneratedFile::user_owned`
-  is `true` for `<Screen>Activity.java`; `scaffolder` decides what to do with it.
-
-## Files
-
-| File | Contents |
-|---|---|
-| `include/codegen/Template.h`, `Template.cpp` | the `{{dotted.path}}` renderer; unknown variables are errors |
-| `include/codegen/Generation.h`, `Generation.cpp` | model -> layout XML, ScreenBase.java, Activity.java, AndroidManifest.xml |
-
-Docs: `docs/04-codegen-and-templates.md`.
+See `docs/04-codegen-and-templates.md` for output ownership and paths. No C++ templates or C++ renderer remain.
