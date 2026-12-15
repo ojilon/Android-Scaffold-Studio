@@ -21,8 +21,9 @@ See [`docs/15-cli-interface.md`](../../docs/15-cli-interface.md) for the contrac
 3. `theme.odin` (semantic styles).
 4. `flow.odin` (relationship arrows `-->`, flows, bars/stats).
 5. `report.odin` + tests (run/stage model and rendering).
-6. `input.odin` + `dashboard.odin` (line-oriented shell).
-7. Wire `src/app` help/version/validate/generate/config through `term`; remove debug prints.
-8. CI plain-mode smoke checks and docs updates.
+6. `input.odin` + `dashboard.odin` (line-oriented shell) — done.
+7. Wire `src/app` help/version/validate/generate/config through `term`; remove debug prints — done.
+8. Shell default behavior: TTY opens interactive workspace; non-TTY prints help — done.
+9. CI plain-mode smoke checks and docs updates.
 
 Keep the package compiling after each step. Do not add raw-mode input, graphs, JSON reports, or build/install/logcat instrumentation in the first slice.
