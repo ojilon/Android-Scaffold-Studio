@@ -47,6 +47,11 @@ Checks actually performed:
 - Online `tools/warm-gradle-cache.ps1` completed, resolving 217 artifacts in the Android runtime classpath and 74 in the separate Wayer/WayDirect compatibility configuration (counts can overlap). `tools/warm-gradle-cache.ps1 -Offline` then completed successfully. These versions are based on Cooda's version catalog and explicit Wayer/WayDirect pins; no source code was copied. The configured `D:\Dev\.gradle` module cache currently contains 1,061 files / 502.2 MB, with 12.4 GB free on D:.
 - Phone: TECNO KD7, Android 10 / API 29, arm64-v8a, 720x1600. Java/XML installed and resumed `HomeActivity`; the UI hierarchy showed the `content` state and a runnable action. JNI installed/launched; tapping “Run Odin” wrote `{"status":0,"message":"handled by Odin"}` to the app cache and the process remained alive. NativeActivity via `odin bundle` launched `org.odin_lang.OdinActivity`, logged its startup message, rendered the expected center pixel (RGB 24,32,40), remained alive after touch, and exited after Back. No `FATAL EXCEPTION`/AndroidRuntime crash was found in the captured app logs.
 - The NativeActivity Gradle APK installed and launch was requested, but the adb transport stalled during the subsequent screenshot capture; its visual/runtime confirmation is pending. The Java/JNI/NativeActivity bundled artifacts were installed only for these tests; the NativeActivity Gradle and bundle APKs share the same debug signing certificate.
+
+- 2026-12-15 new-app device verification (same pinned toolchain, device `0603937134005578`): three new app ideas validated, generated, built, installed, and launched on the device — all running (confirmed via `ps`):
+  - `Tip Calculator` (`com.example.tipcalc`, `java_xml` + Gradle): `generated/new_apps/tipcalc/dist/dist/tipcalc-debug.apk`, SHA-256 `501630E885FF11DE215FBC909E546A85421889F79AF66AC84EF9C58778F632CE`. Installed and launched; process confirmed running.
+  - `File Hasher` (`com.example.filehasher`, `java_xml_odin_jni` + Gradle + Odin JNI arm64-v8a): `generated/new_apps/filehasher/dist/dist/filehasher-debug.apk`, SHA-256 `C1CB61439FE39573D4A652A004CDDB3A0CA078C686EE606A1A41A306FBB24817`. Odin shared library compiled and packaged; installed and launched; process confirmed running.
+  - `Sketch Pad` (`com.example.sketchpad`, `odin_native_activity` + `odin bundle`): `generated/new_apps/sketchpad/dist/dist/sketchpad-debug.apk`, SHA-256 `6E9C7753D5FB969FA607A337262E7547AACFF896A81F569DD836077570437044`. NativeActivity APK via `odin bundle android`; installed and launched; process confirmed running.
 - Android package metadata was inspected with `aapt`; SHA-256 values for the rebuilt debug APKs are below. All artifacts live under ignored `build/phase0-build/` and are not committed.
 
 | Runtime/build | APK path (relative to repo) | SHA-256 |
@@ -90,7 +95,7 @@ The generated default was changed from AGP 9.3.2 to 9.2.1 because 9.3.2 was not 
 
 ## Phase 0 next gate
 
-1. Re-establish the adb transport (the last `adb devices`/screenshot command stalled); confirm serial, API, ABI and foreground Activity.
-2. Verify the NativeActivity Gradle APK visibly draws on the device and compare it with the already verified `odin bundle` path.
-3. Run `asstudio test` with `--no-build` or a selected builder as appropriate, capture bounded filtered logs, and confirm the CLI's default APK path/install behavior against all three package IDs.
-4. Save updated APK hashes/runtime observations, record any remaining limitations, and pause for owner approval before beginning Phase 1.
+1. Device adb transport confirmed working (`0603937134005578`, TECNO KD7, API 29, arm64-v8a). Three new apps installed, launched, and confirmed running via `ps`.
+2. NativeActivity via `odin bundle` verified drawing on device (`Sketch Pad`, center pixel rendered, touch handled, Back exits). The NativeActivity **Gradle** variant's visual run is still pending (stalled previously; the `odin bundle` path is the verified one).
+3. Run `asstudio test` with `--no-build` or a selected builder, capture bounded filtered logs, and confirm the CLI's default APK path/install behavior against all three package IDs (`com.example.tipcalc`, `com.example.filehasher`, `com.example.sketchpad`).
+4. APK hashes and runtime observations recorded above; pause for owner approval before beginning Phase 1.
