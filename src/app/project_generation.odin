@@ -366,7 +366,7 @@ write_generated_output :: proc(files: []codegen.GeneratedFile, project_dir: stri
         }
 
         directory := filepath.dir(destination)
-        if directory != "" {
+        if directory != "" && !os.exists(directory) {
             if err := os.make_directory_all(directory); err != nil {
                 return fmt.tprintf("could not create directory %s: %v", directory, err)
             }
@@ -391,8 +391,10 @@ write_generated_output :: proc(files: []codegen.GeneratedFile, project_dir: stri
     }
 
     metadata_dir := join_project_path({project_dir, ".asstudio"})
-    if err := os.make_directory_all(metadata_dir); err != nil {
-        return fmt.tprintf("could not create generation metadata directory %s: %v", metadata_dir, err)
+    if !os.exists(metadata_dir) {
+        if err := os.make_directory_all(metadata_dir); err != nil {
+            return fmt.tprintf("could not create generation metadata directory %s: %v", metadata_dir, err)
+        }
     }
     manifest := join_project_path({metadata_dir, "generated-files.txt"})
     content: strings.Builder
