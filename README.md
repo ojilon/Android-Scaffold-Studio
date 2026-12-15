@@ -88,19 +88,21 @@ Relative paths in the shell resolve from your current working directory, same as
 
 ### Screenshot states for documentation
 
-The following CLI states can be captured for README screenshots. Commands are run from the repository root after `odin build src/app -out:build/asstudio -collection:src=src`:
+The following CLI states have been captured for documentation. Run from the repository root after `odin build src/app -out:build/asstudio -collection:src=src`:
 
-| State | Command | Suggested path |
-|-------|---------|----------------|
-| Opening the shell | `./build/asstudio shell` | `docs/screenshots/shell-opened.png` |
-| Version | `./build/asstudio --version` | `docs/screenshots/version.png` |
-| Config show | `./build/asstudio config show` | `docs/screenshots/config-show.png` |
-| Validate success | `./build/asstudio validate samples/hello.json` | `docs/screenshots/validate-success.png` |
-| Generate report | `./build/asstudio generate samples/hello.json -o generated/hello` | `docs/screenshots/generate-report.png` |
+| State | Command | Screenshot |
+|-------|---------|------------|
+| Opening the shell | `./build/asstudio shell` | ![shell opened](docs/screenshots/shell-opened.png) |
+| Help | `./build/asstudio --help` | ![help](docs/screenshots/help.png) |
+| Version | `./build/asstudio --version` | ![version](docs/screenshots/version.png) |
+| Config show | `./build/asstudio config show` | ![config show](docs/screenshots/config-show.png) |
+| Validate success | `./build/asstudio validate samples/hello.json` | ![validate success](docs/screenshots/validate-success.png) |
+| Generate report | `./build/asstudio generate samples/hello.json -o generated/hello` | ![generate report](docs/screenshots/generate-report.png) |
+| Build → install → run | `./build/asstudio build <project>` → `./build/asstudio install <project> --device <serial>` → `./build/asstudio run <project> --device <serial>` | ![build install run](docs/screenshots/build_install_run.png) |
 
-You can run these commands in the shell (without the `./build/asstudio` prefix) or in command mode — the rendered report is identical.
+In the interactive shell, run the same commands without the `./build/asstudio` prefix (for example, type `version` at the `asstudio> ` prompt). Both command mode and the shell render identical reports.
 
-> **Note on paths in docs:** The `config show` screenshot will display your local tool paths (SDK, NDK, JDK, Gradle, Odin, adb). These are environment-specific and expected; only `.env` files or committed secrets are risky to share. Local absolute paths in documentation are normal and not a secret leak.
+> **Note on paths in screenshots:** `config show` displays resolved local tool paths (SDK, NDK, JDK, Gradle, Odin, adb). These are environment-specific and are expected in documentation. Do not commit `.env` files or secrets.
 
 
 ## Configuration
