@@ -49,7 +49,7 @@ CI may use an isolated runner cache, but it must pin tool versions and cache key
 
 ## CI stages
 
-The existing `.github/workflows/ci.yml` runs Linux Odin build/tests and web checks. Grow CI in gates so failures are diagnosable:
+The existing `.github/workflows/ci.yml` runs Linux Odin build/tests and web checks. The first CLI-interface slice adds plain-mode smoke checks; see [`15-cli-interface.md`](15-cli-interface.md). Grow CI in gates so failures are diagnosable:
 
 1. **Fast pull-request checks (Linux):** pinned Odin build, Odin unit/white-box/golden tests, web lockfile install, version check, TypeScript build, documentation/link/diff checks. Upload logs and structured test output on failure.
 2. **Windows Android generation/build lane:** pinned Odin compiler, JDK 21, Gradle 9.9.3, Android SDK 36/build-tools and NDK 30. Validate all three sample models, generate to a clean temporary directory, run regeneration/preservation tests, build Java/XML and JNI APKs with Gradle, and build NativeActivity using the declared builder. Save APK metadata, exact commands, traces and reports as CI artifacts.

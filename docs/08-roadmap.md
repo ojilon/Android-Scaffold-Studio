@@ -18,7 +18,7 @@ This is the current code boundary, not a fully verified Android product. See `do
 
 Follow the phase gates in `docs/12-product-lifecycle.md` and pause for owner review after each:
 
-1. **Phase 0 — CLI baseline:** verify Odin build/tests and all three existing runtime paths; use Gradle 9.9.3/NDK 30, local caches, explicit APK output/install target, and named-device evidence.
+1. **Phase 0 — CLI baseline:** verify Odin build/tests and all three existing runtime paths; use Gradle 9.9.3/NDK 30, local caches, explicit APK output/install target, and named-device evidence. Add the terminal-interface slice described in [`15-cli-interface.md`](15-cli-interface.md): width-aware reports, plain CI fallback, and a first interactive shell.
 2. **Phase 1 — Reusable techniques:** add a small provenance-backed recipe set and only claim what has build/device evidence.
 3. **Phase 2 — Project/screen source model:** keep a root `model.json` with modular project files; define HTML/CSS as visual screen authoring source and model/code as behavior/runtime source.
 4. **Phase 3 — User code and safe regeneration:** test file ownership, diffs and Java/Odin extension points.
