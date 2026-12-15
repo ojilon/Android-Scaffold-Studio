@@ -28,6 +28,7 @@ Console :: struct {
     height: int,
     plain:  bool,
     color:  bool,
+    tty:    bool,
 }
 
 // Default fallback when the real terminal size is unavailable.
@@ -50,6 +51,7 @@ console_init :: proc(c: ^Console, out, err: io.Writer, options: ConsoleOptions =
 
     // Plain wins over color. A non-TTY is always plain so CI and redirected
     // output stay free of cursor movement and ANSI styling.
+    c.tty = options.tty
     c.plain = options.plain || !options.tty
     c.color = !c.plain && options.color == .Always
 
@@ -92,4 +94,30 @@ console_is_color :: proc(c: ^Console) -> bool {
 // console_is_plain reports whether output must stay pure text.
 console_is_plain :: proc(c: ^Console) -> bool {
     return c.plain
+}
+
+// console_write writes plain text to the console's stdout writer.
+console_write :: proc(c: ^Console, text: string) -> bool {
+    _, err := io.write_string(c.out, text)
+    return err == .None
+}
+
+// console_write_line writes text followed by a newline to stdout.
+console_write_line :: proc(c: ^Console, text: string) -> bool {
+    if !console_write(c, text) do return false
+    _, err := io.write_string(c.out, "\n")
+    return err == .None
+}
+
+// console_write_error writes plain text to the console's stderr writer.
+console_write_error :: proc(c: ^Console, text: string) -> bool {
+    _, err := io.write_string(c.err, text)
+    return err == .None
+}
+
+// console_write_error_line writes text followed by a newline to stderr.
+console_write_error_line :: proc(c: ^Console, text: string) -> bool {
+    if !console_write_error(c, text) do return false
+    _, err := io.write_string(c.err, "\n")
+    return err == .None
 }
