@@ -186,7 +186,8 @@ Exact ownership matters: `Run` owns its dynamic arrays and cloned strings; destr
 - `tests/odin/term_layout_test.odin`: width fitting, padding, truncation, wrapping, rules, columns. Edge cases: width 0/1, exact width, over-width.
 - `tests/odin/term_report_test.odin`: plain report contains stable stage lines and no ANSI; color report contains ANSI only when enabled; status counts are correct.
 - `tests/odin/term_args_test.odin`: global flags (`--plain`, `--no-color`, `--width`) before/after a command; unknown flags fail with exit 2.
-- `tests/odin/term_shell_test.odin`: shell line parsing and `:quit`/`:help`; no real terminal required.
+- `tests/odin/term_input_test.odin`: line reading, EOF, empty lines, nil reader rejection.
+- `tests/odin/term_dashboard_test.odin`: shell line parsing, `exit`/`quit`, prompt output, dispatch and nonzero exit reporting; no real terminal required.
 - Existing app/config tests must keep passing.
 
 Test output should be organized, not a wall of `TRACE`/`DGF` lines. Move debugging residue behind `--trace` or remove it when the report covers the same information.
@@ -209,7 +210,7 @@ In scope:
 - `src/term` console, layout, theme, report primitives.
 - `--plain`, `--no-color`, `--width`, `--height`, `--trace` global handling.
 - `help`, `version`, `validate`, `generate`, `config show` through the report renderer.
-- Interactive shell with `help`, `version`, `validate`, `generate`, `config show`, `:quit`.
+- Interactive shell with `help`, `version`, `validate`, `generate`, `config show`, `exit`/`quit`.
 - Remove unconditional `main:`/`run_cli:`/`DGF:` debug prints.
 - Tests and CI smoke checks above.
 - Documentation updates listed below.
