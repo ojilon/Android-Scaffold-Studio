@@ -45,6 +45,7 @@ dashboard_harness :: proc(in_text: string) -> (bytes.Buffer, int) {
 
     term.input_destroy(&input)
     term.dashboard_destroy(&dashboard)
+    bytes.buffer_destroy(&in_buf)
     // Buffers are destroyed by the caller.
     return out_buf, code
 }

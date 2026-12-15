@@ -66,16 +66,20 @@ dashboard_run :: proc(d: ^Dashboard) -> int {
 
         trimmed := strings.trim_space(line)
         if len(trimmed) == 0 {
+            delete(line)
             continue
         }
 
         // Shell-only commands: leave the REPL without dispatching to the app.
         if trimmed == "exit" || trimmed == "quit" {
+            delete(line)
             break
         }
 
         args := split_args(trimmed)
         code := d.dispatch(args[:], d.console)
+        delete(args)
+        delete(line)
         if code != 0 {
             console_write_error_line(d.console, fmt.tprintf("command exited with code %d", code))
         }

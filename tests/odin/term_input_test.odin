@@ -36,21 +36,25 @@ test_input_reads_multiple_lines :: proc(t: ^testing.T) {
     testing.expect_value(t, err, "")
     testing.expect(t, !eof)
     testing.expect_value(t, line, "line one")
+    delete(line)
 
     line, eof, err = term.read_line(&input)
     testing.expect_value(t, err, "")
     testing.expect(t, !eof)
     testing.expect_value(t, line, "line two")
+    delete(line)
 
     line, eof, err = term.read_line(&input)
     testing.expect_value(t, err, "")
     testing.expect(t, !eof)
     testing.expect_value(t, line, "line three")
+    delete(line)
 
     line, eof, err = term.read_line(&input)
     testing.expect_value(t, err, "")
     testing.expect(t, eof)
     testing.expect_value(t, line, "")
+    delete(line)
 }
 
 @(test)
@@ -68,6 +72,7 @@ test_input_reads_empty_input_as_eof :: proc(t: ^testing.T) {
     testing.expect_value(t, err, "")
     testing.expect(t, eof)
     testing.expect_value(t, line, "")
+    delete(line)
 }
 
 @(test)
@@ -85,16 +90,19 @@ test_input_handles_empty_lines :: proc(t: ^testing.T) {
     testing.expect_value(t, err, "")
     testing.expect(t, !eof)
     testing.expect_value(t, line, "")
+    delete(line)
 
     line, eof, err = term.read_line(&input)
     testing.expect_value(t, err, "")
     testing.expect(t, !eof)
     testing.expect_value(t, line, "")
+    delete(line)
 
     line, eof, err = term.read_line(&input)
     testing.expect_value(t, err, "")
     testing.expect(t, !eof)
     testing.expect_value(t, line, "hello")
+    delete(line)
 
     _, eof, err = term.read_line(&input)
     testing.expect_value(t, err, "")
