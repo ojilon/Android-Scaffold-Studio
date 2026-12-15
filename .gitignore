@@ -6,6 +6,7 @@
 /lib/
 /dist/
 web/dist/
+tools/gradle-cache-warmup/build/
 **/node_modules/
 .odin-cache/
 
