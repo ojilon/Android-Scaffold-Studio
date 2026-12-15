@@ -7,7 +7,9 @@ import "core:os"
 import "core:fmt"
 import "../../src/app"
 import "../../src/parser"
+import "../../src/term"
 import "../../src/codegen"
+import "core:bytes"
 
 // Helper to create a clean scratch folder per test so runs don't collide
 make_test_dir :: proc(t: ^testing.T, name: string, loc := #caller_location) -> string {
@@ -129,11 +131,21 @@ test_do_generate_missing_output_dir :: proc(t: ^testing.T) {
 	rec_ctx := recorder_init()
 	defer recorder_destroy(&rec_ctx)
 
+	err_buf: bytes.Buffer
+	defer bytes.buffer_destroy(&err_buf)
+	err_writer := bytes.buffer_to_stream(&err_buf)
+	out_buf: bytes.Buffer
+	defer bytes.buffer_destroy(&out_buf)
+	out_writer := bytes.buffer_to_stream(&out_buf)
+	console: term.Console
+	term.console_init(&console, out_writer, err_writer, term.ConsoleOptions{plain = true})
+
 	args := []string{"samples/hello.json"}
-	code := app.do_generate(args)
+	code := app.do_generate(args, &console)
 
 	rec(&rec_ctx, "do_generate_missing_o", fmt.tprintf("args=%v exit_code=%d", args, code), code == 2)
 	testing.expect_value(t, code, 2)
+	testing.expect(t, strings.contains(bytes.buffer_to_string(&err_buf), "usage: asstudio generate"))
 
 	if testing.failed(t) {
 		fmt.eprintf("\n--- TRACE LOG ---\n%s", rec_dump(&rec_ctx))

@@ -2,116 +2,110 @@ package main
 
 import "../core"
 import "../parser"
+import "../term"
 import "../validator"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
-
+import "core:time"
 
 /*
 The project entry or starting point
 */
 main :: proc() {
-    /*
-    Using "<asstudio> <generate> samples/hello.json -o generated/hello2" as the 
-    example
-    */
-
-    {
-        if len(os.args) < 2 {
-            print_help()
-            os.exit(2)
-        }
-        fmt.printf("main: %s \n", os.args)
-
-        exit_code := run_cli(os.args[1:])
-        os.exit(exit_code)
+    parsed, parse_err := term.parse_global_args(os.args[1:])
+    console: term.Console
+    if !term.console_from_studio(&console, parsed.options.console) {
+        fmt.eprintln("could not initialize terminal output")
+        os.exit(1)
     }
+
+    code := 0
+    if parse_err != "" {
+        term.console_write_error_line(&console, parse_err)
+        code = 2
+    } else {
+        code = dispatch_cli(parsed.args[:], &console, parsed.options.trace)
+    }
+
+    term.console_destroy(&console)
+    term.destroy_parsed_args(&parsed)
+    os.exit(code)
 }
 
-run_cli :: proc(args: []string) -> int {
-    /*
-    "<generate> samples/hello.json -o generated/hello2" expected as the input 
-    */
+dispatch_cli :: proc(args: []string, console: ^term.Console, trace: bool) -> int {
+    _ = trace
     if len(args) == 0 {
+        do_help(console)
         return 2
     }
 
-    command := args[0] // <generate> picked up 
-    rest := args[1:] // "amples/hello.json -o generated/hello2" is expected
-    fmt.printf("run_cli: %s \n", rest)
-
-    //given the example command used it <generate> 
+    command := args[0]
+    rest := args[1:]
     switch command {
-    case "validate": return do_validate(rest)
-
-    //this is the active case
-    case "generate": 
-        // "samples/hello.json -o generated/hello2" is the expected input to the function
-        return do_generate(rest)
-        
+    case "validate": return do_validate(rest, console)
+    case "generate": return do_generate(rest, console)
     case "build": return do_build(rest)
     case "install": return do_install(rest)
     case "run": return do_run(rest)
     case "logcat": return do_logcat(rest)
     case "test": return do_test(rest)
-    case "config": return do_config(rest)
+    case "config": return do_config(rest, console)
     case "--help", "-h", "help":
-        print_help()
+        do_help(console)
         return 0
     case "--version", "version":
-        fmt.printf("Android Scaffold Studio %s (experimental)\n", core.ASSTUDIO_VERSION)
-        return 0
+        return do_version(console)
     case:
-        fmt.eprintf("unknown command: %s\n", command)
-        print_help()
+        term.console_write_error_line(console, fmt.tprintf("unknown command: %s", command))
+        do_help(console, true)
         return 2
     }
 }
 
-print_help :: proc() {
-    fmt.println("Android Scaffold Studio — Odin / Android scaffolding CLI")
-    fmt.println()
-    fmt.println("Usage:")
-    fmt.println("  asstudio validate <model.json|project-dir>")
-    fmt.println("  asstudio generate <model.json> -o <project-dir> [--templates <dir>] [--builder gradle|odin_bundle]")
-    fmt.println("  asstudio build <project-dir> [--builder ...] [--variant debug|release] [--apk <path>] [Gradle options]")
-    fmt.println("  asstudio install <project-dir> [--apk <path>] [--device <serial>]")
-    fmt.println("  asstudio run <project-dir> [--activity <class>|--component <pkg/class>] [--device <serial>]")
-    fmt.println("  asstudio logcat [project-dir] [--package <id>] [--filter <tag:level>] [--dump|--lines <n>]")
-    fmt.println("  asstudio test <project-dir> [--no-build] [--no-install] [--no-launch] [--no-logcat]")
-    fmt.println("  asstudio config show | set <key> <path>")
-    fmt.println("  asstudio --help | --version")
-    fmt.println()
-    fmt.println("Build options: --gradle-task <task> --gradle-arg <arg> [--offline|--online] --stacktrace --refresh-dependencies (offline by default)")
-    fmt.println("ADB options:   --adb <path> --adb-arg <arg> --device <serial> --filter <tag:priority>")
-    fmt.println("Config keys: sdk | ndk | build_tools | platform | java_home | odin | gradle | adb | templates")
-    fmt.printf("Config file: %s\n", core.config_path())
-}
-
-do_validate :: proc(args: []string) -> int {
+do_validate :: proc(args: []string, console: ^term.Console) -> int {
     if len(args) != 1 {
-        fmt.eprintln("usage: asstudio validate <model.json|project-dir>")
+        term.console_write_error_line(console, "usage: asstudio validate <model.json|project-dir>")
         return 2
     }
     model_path := args[0]
     if os.is_dir(model_path) do model_path = join_project_path({model_path, "model.json"})
-    model, load_err, loaded := parser.load_from_file(model_path)
+
+    run: term.Run
+    defer term.run_destroy(&run)
+    report_run_init(&run, "validate")
+    term.run_field(&run, "model", args[0])
+    run_start := time.tick_now()
+
+    model, load_message, loaded := load_model_into_report(&run, model_path)
     if !loaded {
-        fmt.eprintf("parse error at %s: %s\n", load_err.path, load_err.message)
+        term.run_finish(&run, .Failed, time.tick_since(run_start), 1)
+        report_write(console, &run)
+        term.console_write_error_line(console, load_message)
         return 1
     }
     defer parser.destroy_model(&model)
 
+    validation_stage := term.stage_begin(&run, "validation")
+    validation_start := time.tick_now()
     violations := validator.validate(model)
+    validation_duration := time.tick_since(validation_start)
     if len(violations) == 0 {
-        fmt.printf("valid (%d screen(s), %d asset(s))\n", len(model.screens), len(model.app.assets))
+        term.stage_ok(&run, validation_stage, "no violations", validation_duration)
+        term.run_finish(&run, .Success, time.tick_since(run_start), 0)
+        report_write(console, &run)
         destroy_rule_violations(violations)
         return 0
     }
-    report_violations(violations[:])
+
+    term.stage_fail(&run, validation_stage, fmt.tprintf("%d violation(s)", len(violations)), validation_duration)
+    term.run_finish(&run, .Failed, time.tick_since(run_start), 1)
+    report_write(console, &run)
+    for violation in violations {
+        term.console_write_error_line(console, fmt.tprintf("[%s] %s: %s", violation.id, violation.path, violation.message))
+    }
     destroy_rule_violations(violations)
     return 1
 }
@@ -159,17 +153,34 @@ parse_generate_args :: proc(args: []string) -> (parsed: GenerateCommandArguments
     return parsed, ""
 }
 
-do_generate :: proc(args: []string) -> int {
+do_generate :: proc(args: []string, console: ^term.Console) -> int {
     parsed, parse_err := parse_generate_args(args)
-    if parse_err != "" do return cli_error(parse_err)
-    if parsed.model_path == "" || parsed.output_dir == "" {
-        fmt.eprintln("usage: asstudio generate <model.json> -o <project-dir> [--templates <dir>] [--builder gradle|odin_bundle]")
+    if parse_err != "" {
+        term.console_write_error_line(console, parse_err)
         return 2
     }
-    if err, ok := generate_project(parsed.model_path, parsed.output_dir, parsed.options); !ok {
-        fmt.eprintf("%s\n", err)
+    if parsed.model_path == "" || parsed.output_dir == "" {
+        term.console_write_error_line(console, "usage: asstudio generate <model.json> -o <project-dir> [--templates <dir>] [--builder gradle|odin_bundle]")
+        return 2
+    }
+
+    run: term.Run
+    defer term.run_destroy(&run)
+    report_run_init(&run, "generate")
+    term.run_field(&run, "model", parsed.model_path)
+    term.run_field(&run, "output", parsed.output_dir)
+    run_start := time.tick_now()
+
+    err, ok := generate_project(console, &run, parsed.model_path, parsed.output_dir, parsed.options)
+    duration := time.tick_since(run_start)
+    if !ok {
+        term.run_finish(&run, .Failed, duration, 1)
+        report_write(console, &run)
+        if err != "" do term.console_write_error_line(console, err)
         return 1
     }
+    term.run_finish(&run, .Success, duration, 0)
+    report_write(console, &run)
     return 0
 }
 
@@ -669,37 +680,66 @@ clear_logcat_buffer :: proc(options: AndroidToolsOptions) -> string {
     return ""
 }
 
-do_config :: proc(args: []string) -> int {
+do_config :: proc(args: []string, console: ^term.Console) -> int {
     if len(args) == 0 {
-        fmt.eprintln("usage: asstudio config show | set <key> <path>")
+        term.console_write_error_line(console, "usage: asstudio config show | set <key> <path>")
         return 2
     }
     switch args[0] {
     case "show":
-        if len(args) != 1 do return cli_error("config show takes no arguments")
+        if len(args) != 1 {
+            term.console_write_error_line(console, "config show takes no arguments")
+            return 2
+        }
         tools, config_err := core.resolve_tools()
         if config_err != "" {
-            fmt.eprintf("%s\n", config_err)
+            term.console_write_error_line(console, config_err)
             return 1
         }
-        core.print_tools(tools, core.config_path())
+
+        run: term.Run
+        defer term.run_destroy(&run)
+        report_run_init(&run, "config show")
+        term.run_field(&run, "file", core.config_path())
+        term.run_value(&run, "sdk", config_value_display(tools.sdk))
+        term.run_value(&run, "ndk", config_value_display(tools.ndk))
+        term.run_value(&run, "build_tools", config_value_display(tools.build_tools))
+        term.run_value(&run, "platform", config_value_display(tools.platform))
+        term.run_value(&run, "java_home", config_value_display(tools.java_home))
+        term.run_value(&run, "odin", config_value_display(tools.odin))
+        term.run_value(&run, "gradle", config_value_display(tools.gradle))
+        term.run_value(&run, "adb", config_value_display(tools.adb))
+        term.run_value(&run, "templates", config_value_display(tools.templates))
+        term.run_finish(&run, .Success, 0, 0)
+        report_write(console, &run)
         return 0
     case "set":
         if len(args) != 3 {
-            fmt.eprintln("usage: asstudio config set <key> <path>")
+            term.console_write_error_line(console, "usage: asstudio config set <key> <path>")
             return 2
         }
         if err := core.config_set(args[1], args[2]); err != "" {
-            fmt.eprintf("%s\n", err)
+            term.console_write_error_line(console, err)
             return 1
         }
-        fmt.printf("set %s = %s\n", args[1], args[2])
+        run: term.Run
+        defer term.run_destroy(&run)
+        report_run_init(&run, "config set")
+        term.run_field(&run, "key", args[1])
+        term.run_field(&run, "value", args[2])
+        term.run_finish(&run, .Success, 0, 0)
+        report_write(console, &run)
         return 0
     case:
-        fmt.eprintf("unknown config subcommand: %s\n", args[0])
-        fmt.eprintln("usage: asstudio config show | set <key> <path>")
+        term.console_write_error_line(console, fmt.tprintf("unknown config subcommand: %s", args[0]))
+        term.console_write_error_line(console, "usage: asstudio config show | set <key> <path>")
         return 2
     }
+}
+
+config_value_display :: proc(value: string) -> string {
+    if value == "" do return "(not set)"
+    return value
 }
 
 project_defaults :: proc(project_dir: string) -> (string, string, string, bool) {

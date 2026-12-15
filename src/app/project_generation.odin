@@ -3,11 +3,13 @@ package main
 import "../codegen"
 import "../core"
 import "../parser"
+import "../term"
 import "../validator"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:time"
 
 GenerateOptions :: struct {
     templates_dir:        string,
@@ -16,115 +18,102 @@ GenerateOptions :: struct {
     gradle_plugin_version: string,
 }
 
-generate_project :: proc(model_path, output_dir: string, options: GenerateOptions = {}) -> (string, bool) {
-    fmt.printf("TRACE generate_project enter model_path=%s output_dir=%s \n", model_path, output_dir)
+Write_Stats :: struct {
+    created:   int,
+    preserved: int,
+    removed:   int,
+}
+
+generate_project :: proc(console: ^term.Console, run: ^term.Run, model_path, output_dir: string, options: GenerateOptions = {}) -> (string, bool) {
     model_abs, model_abs_err := filepath.abs(model_path, context.temp_allocator)
     if model_abs_err != nil {
-        fmt.printf("invalid model path %s: %v", model_path, model_abs_err)
-        return fmt.tprintf("invalid model path %s: %v", model_path, model_abs_err), false
+        message := fmt.tprintf("invalid model path %s: %v", model_path, model_abs_err)
+        stage := term.stage_begin(run, "model.read")
+        term.stage_fail(run, stage, message, 0)
+        return message, false
     }
-    fmt.printf("generate_project: %s \n",model_abs)
 
-    model, load_err, loaded := parser.load_from_file(model_abs)
+    model, load_message, loaded := load_model_into_report(run, model_path)
     if !loaded {
-        fmt.printf("parse error at %s: %s", load_err.path, load_err.message)
-        return fmt.tprintf("parse error at %s: %s", load_err.path, load_err.message), false
+        return load_message, false
     }
     defer parser.destroy_model(&model)
 
-    validate_model_feedback := validate_model_or_error(model)    
-    if validate_model_feedback != "" {
-        fmt.printf("generate_project: validate model failed -> %s \n", validate_model_feedback)
-         return validate_model_feedback, false
+    validation_stage := term.stage_begin(run, "validation")
+    validation_start := time.tick_now()
+    violations := validator.validate(model)
+    validation_duration := time.tick_since(validation_start)
+    if len(violations) > 0 {
+        term.stage_fail(run, validation_stage, fmt.tprintf("%d violation(s)", len(violations)), validation_duration)
+        for violation in violations {
+            term.console_write_error_line(console, fmt.tprintf("[%s] %s: %s", violation.id, violation.path, violation.message))
+        }
+        delete_violations(violations)
+        return "model validation failed", false
     }
-    fmt.printf("generate_project => the validation likely passed: %s \n",validate_model_feedback)
+    delete_violations(violations)
+    term.stage_ok(run, validation_stage, "no violations", validation_duration)
+
+    setup_stage := term.stage_begin(run, "project.setup")
+    setup_start := time.tick_now()
 
     output_abs, output_abs_err := filepath.abs(output_dir, context.temp_allocator)
     if output_abs_err != nil {
-        fmt.printf("invalid output directory %s: %v", output_dir, output_abs_err)
-        return fmt.tprintf("invalid output directory %s: %v", output_dir, output_abs_err), false
+        message := fmt.tprintf("invalid output directory %s: %v", output_dir, output_abs_err)
+        term.stage_fail(run, setup_stage, message, time.tick_since(setup_start))
+        return message, false
     }
-    fmt.printf("generate_project: output directory -> %s \n", output_abs)
-    
     if err := os.make_directory_all(output_abs); err != nil {
-        fmt.printf("could not create output directory %s: %v", output_abs, err)
-        return fmt.tprintf("could not create output directory %s: %v", output_abs, err), false
+        message := fmt.tprintf("could not create output directory %s: %v", output_abs, err)
+        term.stage_fail(run, setup_stage, message, time.tick_since(setup_start))
+        return message, false
     }
-    fmt.printf("generate_rproject: -> output directory: %s \n", output_abs)
 
-    fmt.printf("TRACE generate_project -> load_project_config(project_dir=%s) \n", output_abs)
     config, config_err, config_ok := load_project_config(output_abs, model)
     if !config_ok {
-        fmt.printf("generate_project: loading project config failed \n Error: %s \n", config_err)
-        fmt.printf("TRACE generate_project <- load_project_config FAILED err=%s \n", config_err)
+        term.stage_fail(run, setup_stage, config_err, time.tick_since(setup_start))
         return config_err, false
     }
     defer destroy_project_config(&config)
-    fmt.printf("Config sample: %s \n", config.apk_name)
-    
-    if options.builder != "" {
-        fmt.printf("options.builder -> %s:  config.builder -> %s \n", options.builder, config.builder)
-        replace_owned(&config.builder, options.builder)
 
-        fmt.printf("After replace => options.builder -> %s:  config.builder -> %s \n", options.builder, config.builder)
-    }
-    fmt.printf("options.builder -> %s:  config.builder -> %s \n", options.builder, config.builder)
-    
-    if options.variant != "" {
-        fmt.printf("options.variant -> %s \n", options.variant)
-        set_project_variant(&config, model, options.variant)
-
-        fmt.printf("After setting project variant => options.variat -> %s \n", options.variant)
-    }
-    fmt.printf("options.variant -> %s \n", options.variant)
-    
-    if options.gradle_plugin_version != "" {
-        fmt.printf("options.gradle_plugin_version -> %s:  config.gradle_plugin_version -> %s \n", options.gradle_plugin_version, config.android_gradle_plugin)
-        
-        replace_owned(&config.android_gradle_plugin, options.gradle_plugin_version)
-
-        fmt.printf("After replacing => options.gradle_plugin_version -> %s:  config.gradle_plugin_version -> %s \n", options.gradle_plugin_version, config.android_gradle_plugin)
-    }
-    fmt.printf("options.gradle_plugin_version -> %s :  config.gradle_plugin_version -> %s \n", options.gradle_plugin_version, config.android_gradle_plugin)
+    if options.builder != "" do replace_owned(&config.builder, options.builder)
+    if options.variant != "" do set_project_variant(&config, model, options.variant)
+    if options.gradle_plugin_version != "" do replace_owned(&config.android_gradle_plugin, options.gradle_plugin_version)
 
     validate_project_config_feedback := validate_project_config(model, config)
     if validate_project_config_feedback != "" {
-        fmt.printf("generate_project at line ~60: Validate project config failed, %s \n", validate_project_config_feedback)
-         return validate_project_config_feedback, false
+        term.stage_fail(run, setup_stage, validate_project_config_feedback, time.tick_since(setup_start))
+        return validate_project_config_feedback, false
     }
-    fmt.print(validate_project_config_feedback)
 
     tools, tools_err := core.resolve_tools()
     if tools_err != "" {
+        term.stage_fail(run, setup_stage, tools_err, time.tick_since(setup_start))
         return tools_err, false
     }
-    fmt.printf("generate_project: tools -> %s \n", tools)
-    
+
     templates_dir := resolve_templates_directory(options.templates_dir, tools.templates)
     if templates_dir == "" || !os.is_dir(templates_dir) {
-        fmt.print("generate_project: templates not found; use --templates <dir>, ASSTUDIO_TEMPLATES, or run from a checkout containing templates/")
-        return "templates not found; use --templates <dir>, ASSTUDIO_TEMPLATES, or run from a checkout containing templates/", false
+        message := "templates not found; use --templates <dir>, ASSTUDIO_TEMPLATES, or run from a checkout containing templates/"
+        term.stage_fail(run, setup_stage, message, time.tick_since(setup_start))
+        return message, false
     }
-    fmt.printf("generate_project: templates directory -> %s \n", templates_dir)
+    term.stage_ok(run, setup_stage, "config and templates ready", time.tick_since(setup_start))
 
     model_source_dir := filepath.dir(model_abs)
-
-    refresh_generated_project_feedback := refresh_generated_project(model, model_source_dir, output_abs, config, templates_dir)
-    if refresh_generated_project_feedback != "" {
-        fmt.printf("generate_project: from refresh generated project -> %s \n", refresh_generated_project_feedback)
-        return refresh_generated_project_feedback, false
+    refresh_feedback := refresh_generated_project(model, model_source_dir, output_abs, config, templates_dir, run)
+    if refresh_feedback != "" {
+        return refresh_feedback, false
     }
-    fmt.printf("generate_project: referesh_generated_project -> %s \n", refresh_generated_project_feedback)
-    fmt.printf("generate_project: model source dir -> %s \n", model_source_dir)
 
-    copy_model_file_feedback := copy_model_file(model_abs, output_abs)
-    if copy_model_file_feedback != "" {
-        fmt.printf("generate_project: from copy_model_file -> %s\n", copy_model_file_feedback)
-        return copy_model_file_feedback, false
+    ready_stage := term.stage_begin(run, "project.ready")
+    ready_start := time.tick_now()
+    copy_feedback := copy_model_file(model_abs, output_abs)
+    if copy_feedback != "" {
+        term.stage_fail(run, ready_stage, copy_feedback, time.tick_since(ready_start))
+        return copy_feedback, false
     }
-    fmt.printf("generate_project: from copy_model_file -> %s \n", copy_model_file_feedback)
-    
-    fmt.printf("\nProject ready: %s\n", output_abs)
+    term.stage_ok(run, ready_stage, output_dir, time.tick_since(ready_start))
     return "", true
 }
 
@@ -134,24 +123,55 @@ refresh_generated_project :: proc(
     project_dir: string,
     config: ProjectConfig,
     templates_dir: string,
+    run: ^term.Run = nil,
 ) -> string {
     options := codegen.GenerationOptions{
         builder = config.builder,
         variant = config.variant,
         gradle_plugin_version = config.android_gradle_plugin,
     }
+
+    codegen_stage := -1
+    codegen_start := time.tick_now()
+    if run != nil do codegen_stage = term.stage_begin(run, "codegen")
     files, generation_err := codegen.generate_all(model, templates_dir, options)
     if generation_err != "" {
+        if run != nil do term.stage_fail(run, codegen_stage, generation_err, time.tick_since(codegen_start))
         destroy_generation_files(files)
         return fmt.tprintf("generation failed: %s", generation_err)
     }
     defer destroy_generation_files(files)
+    if run != nil {
+        term.stage_ok(run, codegen_stage, fmt.tprintf("%d files planned", len(files)), time.tick_since(codegen_start))
+    }
 
-    if err := write_generated_output(files[:], project_dir); err != "" {
+    write_stage := -1
+    write_start := time.tick_now()
+    if run != nil do write_stage = term.stage_begin(run, "write.plan")
+    stats: Write_Stats
+    if err := write_generated_output(files[:], project_dir, &stats); err != "" {
+        if run != nil do term.stage_fail(run, write_stage, err, time.tick_since(write_start))
         return fmt.tprintf("project generation failed: %s", err)
     }
-    if err := copy_model_assets(model, model_source_dir, project_dir, config.builder); err != "" {
+    if run != nil {
+        term.stage_ok(
+            run,
+            write_stage,
+            fmt.tprintf("%d created | %d preserved | %d removed", stats.created, stats.preserved, stats.removed),
+            time.tick_since(write_start),
+        )
+    }
+
+    assets_stage := -1
+    assets_start := time.tick_now()
+    if run != nil do assets_stage = term.stage_begin(run, "assets")
+    copied := 0
+    if err := copy_model_assets(model, model_source_dir, project_dir, config.builder, &copied); err != "" {
+        if run != nil do term.stage_fail(run, assets_stage, err, time.tick_since(assets_start))
         return err
+    }
+    if run != nil {
+        term.stage_ok(run, assets_stage, fmt.tprintf("%d copied", copied), time.tick_since(assets_start))
     }
     return ""
 }
@@ -182,15 +202,11 @@ delete_violations :: proc(violations: [dynamic]validator.RuleViolation) {
 
 @(private)
 destroy_generation_files :: proc(files: [dynamic]codegen.GeneratedFile) {
-    fmt.printf("DGF: start %d files\n", len(files))
     for file in files {
-        fmt.printf("DGF: deleting %s\n", file.path)
         delete(file.path)
         delete(file.content)
     }
-    fmt.printf("DGF: deleted contents\n")
     delete(files)
-    fmt.printf("DGF: done\n")
 }
 
 @(private)
@@ -206,7 +222,7 @@ copy_model_file :: proc(source_path, project_dir: string) -> string {
 }
 
 @(private)
-copy_model_assets :: proc(model: parser.AppModel, model_source_dir, project_dir, builder: string) -> string {
+copy_model_assets :: proc(model: parser.AppModel, model_source_dir, project_dir, builder: string, copied: ^int = nil) -> string {
     for asset in model.app.assets {
         target := asset.target
         if target == "" do target = default_asset_target(asset)
@@ -229,7 +245,7 @@ copy_model_assets :: proc(model: parser.AppModel, model_source_dir, project_dir,
                 if err := copy_file_with_parent(destination, bundle_target); err != "" do return err
             }
         }
-        fmt.printf("asset %s -> %s\n", asset.source, target)
+        if copied != nil do copied^ += 1
     }
     return ""
 }
@@ -322,7 +338,7 @@ join_project_path :: proc(parts: []string) -> string {
     return path
 }
 
-write_generated_output :: proc(files: []codegen.GeneratedFile, project_dir: string) -> string {
+write_generated_output :: proc(files: []codegen.GeneratedFile, project_dir: string, stats: ^Write_Stats = nil) -> string {
     previous_paths, manifest_err := read_generated_paths(project_dir)
     if manifest_err != "" do return manifest_err
     defer destroy_string_paths(&previous_paths)
@@ -345,7 +361,7 @@ write_generated_output :: proc(files: []codegen.GeneratedFile, project_dir: stri
             return fmt.tprintf("generated file path is a directory: %s", destination)
         }
         if file.user_owned && os.exists(destination) {
-            fmt.printf("kept %s (user-owned, already exists)\n", file.path)
+            if stats != nil do stats.preserved += 1
             continue
         }
 
@@ -358,11 +374,7 @@ write_generated_output :: proc(files: []codegen.GeneratedFile, project_dir: stri
         if err := os.write_entire_file(destination, file.content); err != nil {
             return fmt.tprintf("could not write %s: %v", destination, err)
         }
-        if file.user_owned {
-            fmt.printf("created user-owned starter: %s\n", file.path)
-        } else {
-            fmt.printf("generated: %s\n", file.path)
-        }
+        if stats != nil do stats.created += 1
     }
 
     for old_path in previous_paths {
@@ -375,7 +387,7 @@ write_generated_output :: proc(files: []codegen.GeneratedFile, project_dir: stri
         if err := os.remove(destination); err != nil {
             return fmt.tprintf("could not remove stale generated file %s: %v", destination, err)
         }
-        fmt.printf("removed stale generated file: %s\n", old_path)
+        if stats != nil do stats.removed += 1
     }
 
     metadata_dir := join_project_path({project_dir, ".asstudio"})

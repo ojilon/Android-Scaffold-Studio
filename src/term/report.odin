@@ -90,6 +90,7 @@ Run :: struct {
     command:   string,
     run_id:    string,
     fields:    [dynamic]Field,
+    values:    [dynamic]Field,
     stages:    [dynamic]Stage,
     result:    Run_Result,
     duration:  time.Duration,
@@ -119,6 +120,11 @@ run_destroy :: proc(run: ^Run) {
         delete(field.value)
     }
     delete(run.fields)
+    for value in run.values {
+        delete(value.key)
+        delete(value.value)
+    }
+    delete(run.values)
     for stage in run.stages {
         delete(stage.id)
         delete(stage.label)
@@ -131,6 +137,14 @@ run_destroy :: proc(run: ^Run) {
 // run_field appends a cloned context field.
 run_field :: proc(run: ^Run, key, value: string) {
     append(&run.fields, Field{
+        key   = strings.clone(key),
+        value = strings.clone(value),
+    })
+}
+
+// run_value appends a cloned key/value row rendered in the DETAILS section.
+run_value :: proc(run: ^Run, key, value: string) {
+    append(&run.values, Field{
         key   = strings.clone(key),
         value = strings.clone(value),
     })
@@ -249,6 +263,37 @@ write_run_context :: proc(b: ^strings.Builder, c: ^Console, run: ^Run, width: in
     return true
 }
 
+write_values :: proc(b: ^strings.Builder, c: ^Console, run: ^Run, width: int) {
+    if len(run.values) == 0 {
+        return
+    }
+
+    strings.write_string(b, paint(c, .Title, "DETAILS"))
+    strings.write_byte(b, '\n')
+
+    key_w := 0
+    for value in run.values {
+        n := len(value.key)
+        if n > key_w do key_w = n
+    }
+    if key_w < 8 do key_w = 8
+    if key_w > 16 do key_w = 16
+
+    prefix_w := 2 + key_w + 2
+    value_w := width - prefix_w
+    if value_w < 0 do value_w = 0
+
+    for value in run.values {
+        strings.write_string(b, "  ")
+        write_fitted(b, value.key, key_w)
+        strings.write_string(b, "  ")
+        if value_w > 0 {
+            write_truncate(b, value.value, value_w)
+        }
+        strings.write_byte(b, '\n')
+    }
+}
+
 write_stages :: proc(b: ^strings.Builder, c: ^Console, run: ^Run, width: int) {
     if len(run.stages) == 0 {
         return
@@ -334,6 +379,11 @@ render_run :: proc(b: ^strings.Builder, c: ^Console, run: ^Run, options := Repor
     }
 
     if write_run_context(b, c, run, width) {
+        strings.write_byte(b, '\n')
+    }
+
+    write_values(b, c, run, width)
+    if len(run.values) > 0 {
         strings.write_byte(b, '\n')
     }
 

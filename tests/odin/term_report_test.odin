@@ -255,6 +255,32 @@ test_report_result_variants :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_report_details_values :: proc(t: ^testing.T) {
+    buf: bytes.Buffer
+    defer bytes.buffer_destroy(&buf)
+    c := report_plain_console(&buf, 60)
+
+    run: term.Run
+    defer term.run_destroy(&run)
+    term.run_init(&run, "config show")
+    term.run_field(&run, "file", "C:/Users/test/config.json")
+    term.run_value(&run, "sdk", "D:/Dev/AndroidCLI/sdk")
+    term.run_value(&run, "ndk", "(not set)")
+    term.run_finish(&run, .Success, 0, 0)
+
+    b: strings.Builder
+    strings.builder_init(&b)
+    defer strings.builder_destroy(&b)
+    term.render_run(&b, &c, &run)
+    out := strings.to_string(b)
+
+    testing.expect_value(t, report_line_with(out, "DETAILS"), "DETAILS")
+    testing.expect_value(t, report_line_with(out, "sdk"), "  sdk       D:/Dev/AndroidCLI/sdk")
+    testing.expect_value(t, report_line_with(out, "ndk"), "  ndk       (not set)")
+    testing.expect(t, strings.contains(out, "config show  file=C:/Users/test/config.json"))
+}
+
+@(test)
 test_report_stage_label_fallback :: proc(t: ^testing.T) {
     buf: bytes.Buffer
     defer bytes.buffer_destroy(&buf)
