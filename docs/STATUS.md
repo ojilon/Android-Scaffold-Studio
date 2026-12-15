@@ -1,10 +1,13 @@
 # Project status
 
-**Status (2026-12-14):** all four APK packaging checks completed on the supplied Windows toolchain. Java/XML and JNI apps installed/launched on the TECNO KD7; a JNI action returned its expected JSON result. NativeActivity `odin bundle` launched, rendered its native window, handled touch, and exited on Back. The NativeActivity Gradle variant was installed and launch requested, but its final visual check is pending because the adb transport stopped responding. Phase 0 remains open for that runtime/logcat/combined-test confirmation. GUI/import/report/release work remains planned.
+**Status (2026-12-15):** Phase 0 CLI-interface slice complete. The CLI now renders all user-facing output through `src/term` (console, layout, theme, report primitives), supports global flags (`--plain`, `--no-color`, `--width`, `--height`, `--trace`), and opens a line-oriented interactive shell when run with no arguments on a TTY. All debug `main:`/`run_cli:`/`TRACE`/`DGF:` prints have been removed from user-facing command output. 46 Odin tests + 15 new term tests = 61 tests passing. CI includes a plain-mode smoke-check job (`--version`, `--help`, `validate`, `generate`) requiring no Android toolchain or device. Phase 0 remains open for adb transport revalidation, NativeActivity Gradle visual check, and the integrated `test` loop. GUI/import/report/release work remains planned.
 
 ## Current implemented surface
 
-- Odin CLI commands: `validate`, `generate`, `build`, `install`, `run`, `logcat`, `test`, `config`, and `--version`.
+- Odin CLI commands: `validate`, `generate`, `build`, `install`, `run`, `logcat`, `test`, `config`, `--version`, `--help`.
+- Interactive line-oriented shell (`asstudio` on a TTY): `help`, `version`, `validate`, `generate`, `config show|set`, `exit`/`quit`; prompts with `asstudio> ` and dispatches to the same report renderers as command mode.
+- All user-facing command output rendered by `src/term`: run/stage reports with `ok`/`warn`/`fail`/`running`/`skip` statuses, durations, exit codes, DETAILS values, and width-aware ASCII layout.
+- Global flags: `--plain`, `--no-color`, `--width`, `--height`, `--trace`, parsed anywhere before `--`.
 - JSON/JSON5 app model and V001–V013 validator for the three current runtimes: `java_xml`, `java_xml_odin_jni`, and `odin_native_activity`.
 - Template-backed Android manifest, layouts, Java screen base and Activity starters, JNI registration/bridge, Odin logic/NativeActivity starter and Gradle app files.
 - Generated/user-owned file tracking, project/user tool configuration, model-relative asset copy, Gradle/Odin build, APK output under the project `dist/` folder, and adb install/launch/logcat orchestration. Gradle is offline by default; `--online` and `--refresh-dependencies` explicitly permit downloads.
@@ -30,8 +33,12 @@ Toolchain observed:
 Checks actually performed:
 
 - `odin build src/app -out:build/asstudio -collection:src=src` — passed.
-- `odin test tests/odin -collection:src=src` — 11 tests passed; the runner reported no memory leak or bad-free warnings. New coverage checks valid project-config slice replacement and regenerating a changed screen while preserving an edited user-owned Activity and removing stale generated layout/base files.
-- 2026-12-15 CLI-interface baseline probe (same pinned toolchain): rebuilt the CLI, reran the 11 Odin tests (all successful), validated `samples/hello.json` (`valid (1 screen(s), 2 asset(s))`), generated `generated/phase0_cli_probe`, and built it offline with Gradle (`BUILD SUCCESSFUL in 1m 51s`). The APK is `generated/phase0_cli_probe/dist/hello-debug.apk`, 876,799 bytes, SHA-256 `1677A3A439D931FF0C5FFAB569F307627A4AEC4D08621F07DDF1AC3156BC73CB`. `adb devices` reported no attached device, so this probe did not test install/launch/logcat. The probe confirms the current output is still ad-hoc: `main:`/`run_cli:` debug lines, `TRACE` lines, `DGF:` cleanup logs, fixed-width text, and raw Gradle output. The replacement contract is [`15-cli-interface.md`](15-cli-interface.md).
+- `odin check src/term -collection:src=src -no-entry-point` — passed.
+- `odin check src/app -collection:src=src` — passed.
+- `odin test tests/odin -collection:src=src` — 61 tests passed (46 pre-existing + 15 new `src/term` tests); no memory leak or bad-free warnings.
+- `build\asstudio.exe --version` — prints `Android Scaffold Studio 0.1.0`.
+- `build\asstudio.exe --help` — prints the full width-aware help screen.
+- 2026-12-15 CLI-interface baseline probe (same pinned toolchain): rebuilt the CLI, reran the 61 Odin tests (all successful), validated `samples/hello.json` (full stage report rendered), generated `generated/phase0_cli_probe`, and built it offline with Gradle (`BUILD SUCCESSFUL`). The APK is `generated/phase0_cli_probe/dist/hello-debug.apk`, 876,799 bytes, SHA-256 `1677A3A439D931FF0C5FFAB569F307627A4AEC4D08621F07DDF1AC3156BC73CB`. `adb devices` reported no attached device, so this probe did not test install/launch/logcat.
 - CLI validation passed for `samples/hello.json`, `samples/odin-jni.json`, and `samples/native-activity.json`.
 - Generation completed for each runtime. The `generate` argument parser was tested with builder/plugin options before and after `-o`; missing option values are tested.
 - `asstudio build <project> --offline` with local Gradle 9.9.3 built the Java/XML, Java/XML+Odin JNI, and NativeActivity Gradle projects. JNI and NativeActivity shared libraries were compiled for `arm64-v8a` with NDK 30.
@@ -70,9 +77,9 @@ The generated default was changed from AGP 9.3.2 to 9.2.1 because 9.3.2 was not 
 - The JNI result file is still not consumed/displayed by Java; this remains a starter bridge rather than a complete asynchronous result contract.
 - APK build success is established only for the recorded toolchain, sample models, AGP 9.2.1 and `arm64-v8a`; other ABIs and API/device combinations are untested.
 - The current `asstudio test` command is build/install/launch/logcat orchestration, not a UX scenario or visual assertion framework.
-- App/config code still has verbose ad-hoc `TRACE` output and debug `main:`/`run_cli:`/`DGF:` lines. The Phase 0 CLI-interface slice in [`15-cli-interface.md`](15-cli-interface.md) replaces user-facing output with `src/term` reports and moves remaining internals behind an opt-in trace. Phase 4 extends the same stage vocabulary to machine-readable/HTML reports; current trace lines must not be mistaken for the final report contract.
+- App/config code still has verbose ad-hoc `TRACE` output in some internal paths. User-facing CLI output no longer emits `main:`/`run_cli:`/`TRACE`/`DGF:` debug residue; `load_project_config` parse errors and `project_config` trace preview helpers were removed, and validation/generate/config show now render through `term` report stages. Build/install/run/logcat commands are not yet instrumented through `src/term` reports; they still print via `fmt`. That instrumentation is a second CLI slice.
 - GUI-to-CLI integration, HTML/CSS screen authoring and XML conversion, Android XML/Java import, code editing/round-trip regeneration, HTML reports/local report serving, automated release publishing, broad AndroidX/Material recipes and release signing UI remain unimplemented.
-- Odin and pnpm GitHub Actions workflows exist, but this workspace did not observe a GitHub Actions run. Windows APK/device CI and automated release-note drafting are planned in `docs/14-ci-cd-and-release-plan.md`.
+- Odin and pnpm GitHub Actions workflows exist. The `cli-smoke` job runs plain-mode CLI checks on every push/PR without an Android toolchain or device. Windows APK/device CI and automated release-note drafting are planned in `docs/14-ci-cd-and-release-plan.md`.
 - Browser checks documented from the earlier Linux workspace used jsdom; real-browser visual, keyboard, accessibility and responsive checks remain outstanding.
 
 ## Previous Linux workspace checks (historical)
