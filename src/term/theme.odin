@@ -44,6 +44,22 @@ paint :: proc(c: ^Console, style: Style, text: string) -> string {
     return ansi.color(text, style_code(style))
 }
 
+// write_styled_truncate writes `text` painted with `style`, truncated to
+// `width` columns. Truncation happens before styling so ANSI bytes are never
+// counted as visible columns or cut in half.
+write_styled_truncate :: proc(b: ^strings.Builder, c: ^Console, style: Style, text: string, width: int) {
+    if width <= 0 {
+        return
+    }
+
+    tmp: strings.Builder
+    strings.builder_init(&tmp)
+    defer strings.builder_destroy(&tmp)
+
+    write_truncate(&tmp, text, width)
+    strings.write_string(b, paint(c, style, strings.to_string(tmp)))
+}
+
 // write_padded_style writes a styled segment and pads it to `width` visible
 // columns. Measurement uses the plain text, so ANSI codes never distort the
 // column count. It never truncates; use write_fitted first when width matters.

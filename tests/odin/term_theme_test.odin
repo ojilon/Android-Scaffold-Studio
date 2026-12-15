@@ -74,6 +74,38 @@ test_write_padded_style_plain :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_write_styled_truncate_truncates_before_styling :: proc(t: ^testing.T) {
+    buf: bytes.Buffer
+    writer := bytes.buffer_to_stream(&buf)
+    defer bytes.buffer_destroy(&buf)
+
+    plain_c: term.Console
+    term.console_init(&plain_c, writer, writer, term.ConsoleOptions{plain = true})
+
+    b: strings.Builder
+    strings.builder_init(&b)
+    defer strings.builder_destroy(&b)
+
+    term.write_styled_truncate(&b, &plain_c, .Ok, "abcdef", 4)
+    testing.expect_value(t, strings.to_string(b), "abc~")
+
+    strings.builder_reset(&b)
+    term.write_styled_truncate(&b, &plain_c, .Ok, "abcdef", 0)
+    testing.expect_value(t, strings.to_string(b), "")
+
+    color_c: term.Console
+    term.console_init(&color_c, writer, writer, term.ConsoleOptions{
+        tty   = true,
+        color = .Always,
+    })
+    term.write_styled_truncate(&b, &color_c, .Ok, "abcdef", 4)
+    got := strings.to_string(b)
+    testing.expect(t, strings.has_prefix(got, "\x1b["))
+    testing.expect(t, strings.contains(got, "abc~"))
+    testing.expect(t, strings.has_suffix(got, "\x1b[0m"))
+}
+
+@(test)
 test_write_padded_style_pads_outside_ansi :: proc(t: ^testing.T) {
     buf: bytes.Buffer
     writer := bytes.buffer_to_stream(&buf)
