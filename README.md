@@ -186,11 +186,16 @@ Generated files are tracked in `<output>/.asstudio/generated-files.txt` so stale
 
 Three new app ideas were added under `generated/new_apps/` (gitignored, not committed):
 
-| App | Model | Runtime | Purpose |
-|-----|-------|---------|---------|
-| Tip Calculator | `generated/new_apps/tipcalc/model.json` | `java_xml` | Bill + tip percentage calculator. |
-| File Hasher | `generated/new_apps/filehasher/model.json` | `java_xml_odin_jni` | SHA-256 file hashing via Odin JNI. |
-| Sketch Pad | `generated/new_apps/sketchpad/model.json` | `odin_native_activity` | NativeActivity drawing window. |
+| App | Model | Runtime | Purpose | Device screenshot |
+|-----|-------|---------|---------|-------------------|
+| Tip Calculator | `generated/new_apps/tipcalc/model.json` | `java_xml` | Bill + tip percentage calculator. | ![tipcalc](docs/screenshots/tipcalc-device.png) |
+| File Hasher | `generated/new_apps/filehasher/model.json` | `java_xml_odin_jni` | SHA-256 file hashing via Odin JNI. | ![filehasher](docs/screenshots/filehasher-device.png) |
+| Sketch Pad | `generated/new_apps/sketchpad/model.json` | `odin_native_activity` | NativeActivity drawing window. | ![sketchpad](docs/screenshots/sketchpad-device.png) |
+
+Add your phone screenshots to `docs/screenshots/` with these exact filenames:
+- `tipcalc-device.png` — Tip Calculator running on the device
+- `filehasher-device.png` — File Hasher running on the device
+- `sketchpad-device.png` — Sketch Pad running on the device
 
 All three were validated, generated, built, installed, and launched on a physical device (TECNO KD7, API 29) during this branch's testing — see `docs/STATUS.md` for APK hashes and device notes.
 
