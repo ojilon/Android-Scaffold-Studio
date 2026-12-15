@@ -115,6 +115,7 @@ render_help :: proc(b: ^strings.Builder, console: ^term.Console) {
     help_line(b, console, .Default, "  logcat [project-dir] [options]          stream or dump filtered logcat")
     help_line(b, console, .Default, "  test <project-dir> [options]            build, install, launch and capture logs")
     help_line(b, console, .Default, "  config show | set <key> <path>          show or update tool paths")
+    help_line(b, console, .Default, "  shell                                   open the interactive terminal workspace")
     help_line(b, console, .Default, "  version                                 print the Studio version")
     strings.write_byte(b, '\n')
 

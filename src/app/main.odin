@@ -89,6 +89,7 @@ dispatch_cli :: proc(args: []string, console: ^term.Console, trace: bool) -> int
     case "logcat": return do_logcat(rest)
     case "test": return do_test(rest)
     case "config": return do_config(rest, console)
+    case "shell": return run_shell(console)
     case "--help", "-h", "help":
         do_help(console)
         return 0
